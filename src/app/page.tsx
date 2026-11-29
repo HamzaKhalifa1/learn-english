@@ -319,6 +319,18 @@ export default function Home() {
       badge: 'التقارير',
       badgeStyle: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/80 border-cyan-100 dark:border-cyan-800/60',
     },
+    {
+      href: '/challenges',
+      emoji: '🏆',
+      title: 'التحديات والشارات',
+      subtitle: 'أنجز تحديات يومية واجمع الشارات',
+      gradient: 'from-amber-500 to-orange-600',
+      spotlight: 'rgba(251, 191, 36, 0.18)',
+      borderGlow: 'rgba(251, 146, 60, 0.65)',
+      shadowHover: 'hover:shadow-amber-500/20',
+      badge: 'جديد 🔥',
+      badgeStyle: 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/80 border-amber-200 dark:border-amber-800/60',
+    },
   ];
 
   return (
