@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Sparkles,
   ChevronRight,
@@ -15,13 +16,41 @@ import {
 import ThemeToggle from '@/components/ThemeToggle';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
 import LegalFooter from '@/components/LegalFooter';
+import LoadingScreen from '@/components/LoadingScreen';
 
 interface OnboardingScreenProps {
   className?: string;
 }
 
 export default function OnboardingScreen({ className = '' }: OnboardingScreenProps) {
+  const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  // If the user is already authenticated (just signed in with Google), skip the
+  // welcome screen and jump straight to the placement test.
+  useEffect(() => {
+    fetch('/api/auth/status', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && res.data?.isAuthenticated && !res.data?.isGuest) {
+          router.replace('/placement-test');
+        } else {
+          setCheckingAuth(false);
+        }
+      })
+      .catch(() => setCheckingAuth(false));
+  }, [router]);
+
+  if (checkingAuth) {
+    return (
+      <LoadingScreen
+        message="جاري تحضير رحلتك التعليمية..."
+        subtitle="لحظة واحدة فقط"
+        icon="🚀"
+      />
+    );
+  }
   const [direction, setDirection] = useState<number>(1);
 
   const goToStep = (nextStep: 1 | 2 | 3) => {
