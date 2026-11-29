@@ -6,13 +6,14 @@ import Link from 'next/link';
 import LoadingScreen from '@/components/LoadingScreen';
 import { InteractivePageShell, Hero3DCard } from '@/components/InteractiveUI';
 import { supabase } from '@/lib/supabase';
+import { sanitizeRedirectPath } from '@/lib/redirect';
 import { AlertCircle } from 'lucide-react';
 
 function AuthCallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const mode = searchParams.get('mode') || 'login';
-  const next = searchParams.get('next') || '/';
+  const next = sanitizeRedirectPath(searchParams.get('next'));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {

@@ -133,7 +133,8 @@ export async function GET(req: Request) {
       successRedirect.searchParams.set('linked', '1');
     }
 
-    const response = NextResponse.redirect(successRedirect);
+    const response = NextResponse.redirect(successRedirect, { status: 302 });
+    response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     response.cookies.set(AUTH_COOKIE_NAME, authToken, getAuthCookieOptions());
     response.cookies.delete(OAUTH_STATE_COOKIE_NAME);
     return response;

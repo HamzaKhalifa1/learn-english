@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -27,6 +27,7 @@ import {
   staggerItem,
 } from '@/components/InteractiveUI';
 import { supabase } from '@/lib/supabase';
+import { sanitizeRedirectPath } from '@/lib/redirect';
 
 interface AuthStatusData {
   googleConfigured: boolean;
@@ -62,8 +63,9 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const errorParam = searchParams.get('error');
-  const nextParam = searchParams.get('next') || '/';
+  const nextParam = sanitizeRedirectPath(searchParams.get('next'));
   const triggerParam = searchParams.get('trigger');
+  const switchParam = searchParams.get('switch') === '1';
   const modeParam = (searchParams.get('mode') as 'login' | 'link' | 'fresh') || 'login';
 
   const [status, setStatus] = useState<AuthStatusData | null>(null);
@@ -71,7 +73,7 @@ function LoginContent() {
   const [enteringGuest, setEnteringGuest] = useState(false);
   const [unavailableNotice, setUnavailableNotice] = useState(false);
 
-  useEffect(() => {
+  const loadAuthStatus = useCallback(() => {
     fetch('/api/auth/status', { cache: 'no-store' })
       .then((r) => r.json())
       .then((res) => {
@@ -82,6 +84,38 @@ function LoginContent() {
       })
       .catch(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadAuthStatus();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        loadAuthStatus();
+      }
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [loadAuthStatus]);
+
+  const shouldAutoRedirect = Boolean(
+    !loading &&
+      status?.isAuthenticated &&
+      !switchParam &&
+      !errorParam &&
+      triggerParam !== 'supabase-google'
+  );
+
+  // Never keep already-signed-in learners stuck on /login unless explicitly switching accounts
+  useEffect(() => {
+    if (!shouldAutoRedirect) return;
+    window.dispatchEvent(new Event('auth-updated'));
+    router.replace(nextParam);
+    const fallbackTimer = window.setTimeout(() => {
+      if (window.location.pathname === '/login') {
+        window.location.replace(nextParam);
+      }
+    }, 350);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [shouldAutoRedirect, nextParam, router]);
 
   // Auto-trigger Supabase Google OAuth when redirected via /api/auth/google fallback
   useEffect(() => {
@@ -106,22 +140,28 @@ function LoginContent() {
         body: JSON.stringify({ fresh }),
       });
       window.dispatchEvent(new Event('auth-updated'));
-      router.push(nextParam || '/');
+      router.push(nextParam);
     } catch {
       setEnteringGuest(false);
     }
   };
 
-  if (loading || triggerParam === 'supabase-google') {
+  if (loading || triggerParam === 'supabase-google' || shouldAutoRedirect) {
     return (
       <LoadingScreen
         message={
-          triggerParam === 'supabase-google'
-            ? 'جاري تحويلك إلى بوابة Google الآمنة...'
-            : 'جاري تجهيز بوابة الحسابات...'
+          shouldAutoRedirect
+            ? 'تم تسجيل الدخول بنجاح! ✅'
+            : triggerParam === 'supabase-google'
+              ? 'جاري تحويلك إلى بوابة Google الآمنة...'
+              : 'جاري تجهيز بوابة الحسابات...'
         }
-        subtitle="نتحقق من حالة تسجيل الدخول والمزامنة السحابية"
-        icon="🔐"
+        subtitle={
+          shouldAutoRedirect
+            ? 'جاري نقلك الآن إلى لوحة التعلم...'
+            : 'نتحقق من حالة تسجيل الدخول والمزامنة السحابية'
+        }
+        icon={shouldAutoRedirect ? '🚀' : '🔐'}
       />
     );
   }

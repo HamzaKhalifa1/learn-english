@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import type { OAuthMode } from '@/lib/auth';
+import { sanitizeRedirectPath } from '@/lib/redirect';
 
 interface GoogleAuthButtonProps {
   mode?: OAuthMode;
@@ -57,6 +58,16 @@ export default function GoogleAuthButton({
 }: GoogleAuthButtonProps) {
   const [redirecting, setRedirecting] = useState(false);
 
+  useEffect(() => {
+    const resetRedirectState = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setRedirecting(false);
+      }
+    };
+    window.addEventListener('pageshow', resetRedirectState);
+    return () => window.removeEventListener('pageshow', resetRedirectState);
+  }, []);
+
   const handleClick = async () => {
     if (redirecting) return;
 
@@ -66,6 +77,7 @@ export default function GoogleAuthButton({
     }
 
     setRedirecting(true);
+    const safeNext = sanitizeRedirectPath(next);
 
     try {
       let resolvedMode = providerMode;
@@ -76,7 +88,7 @@ export default function GoogleAuthButton({
       }
 
       if (resolvedMode === 'supabase' && supabase) {
-        const redirectTo = `${window.location.origin}/auth/callback?mode=${mode}&next=${encodeURIComponent(next)}`;
+        const redirectTo = `${window.location.origin}/auth/callback?mode=${mode}&next=${encodeURIComponent(safeNext)}`;
         const { error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
           options: {
@@ -100,9 +112,9 @@ export default function GoogleAuthButton({
         return;
       }
 
-      window.location.href = `/api/auth/google?mode=${mode}&next=${encodeURIComponent(next)}`;
+      window.location.href = `/api/auth/google?mode=${mode}&next=${encodeURIComponent(safeNext)}`;
     } catch {
-      window.location.href = `/api/auth/google?mode=${mode}&next=${encodeURIComponent(next)}`;
+      window.location.href = `/api/auth/google?mode=${mode}&next=${encodeURIComponent(safeNext)}`;
     }
   };
 

@@ -1,5 +1,8 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
+import { sanitizeRedirectPath } from './redirect';
+
+export { sanitizeRedirectPath };
 
 export const AUTH_COOKIE_NAME = 'learn_auth_session';
 export const OAUTH_STATE_COOKIE_NAME = 'learn_oauth_state';
@@ -126,15 +129,6 @@ export function getAuthCookieOptions() {
     path: '/',
     maxAge: AUTH_SESSION_TTL_MS / 1000,
   };
-}
-
-export function sanitizeRedirectPath(nextPath: string | null | undefined): string {
-  if (!nextPath) return '/';
-  const trimmed = nextPath.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
-    return '/';
-  }
-  return trimmed;
 }
 
 export function getRequestOrigin(req: Request): string {
