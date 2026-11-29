@@ -1,13 +1,6 @@
 'use client';
-import React, { useEffect, useState, useRef, useCallback } from 'react';
-import {
-  motion,
-  AnimatePresence,
-  useMotionValue,
-  useSpring,
-  useTransform,
-  useMotionTemplate,
-} from 'framer-motion';
+import { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -24,12 +17,19 @@ import {
   Sparkles,
   CheckCircle2,
 } from 'lucide-react';
-import Navbar from '@/components/Navbar';
 import OnboardingScreen from '@/components/OnboardingScreen';
 import LoadingScreen from '@/components/LoadingScreen';
+import {
+  InteractivePageShell,
+  SpotlightCard,
+  Hero3DCard,
+  MagneticButton,
+  CountUp,
+  staggerContainer,
+  staggerItem,
+} from '@/components/InteractiveUI';
 import { getLevelLabel } from '@/lib/words';
 
-/* ═══════════════ Interfaces ═══════════════ */
 interface Stats {
   totalWords: number;
   learnedWords: number;
@@ -48,7 +48,6 @@ interface User {
   placement_completed: number;
 }
 
-/* ═══════════════ Constants ═══════════════ */
 const MOTIVATIONAL_PHRASES = [
   'كل كلمة جديدة تقرّبك من الطلاقة 🚀',
   'الاستمرارية هي سر النجاح في تعلم اللغات 💪',
@@ -69,23 +68,6 @@ const LEVEL_THRESHOLDS: Record<string, number> = {
 
 const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 
-// Deterministic particles so SSR and client hydration always match cleanly
-const PARTICLES = [
-  { id: 0, x: 10, y: 16, size: 3.5, dur: 12, delay: 0.2, opacity: 0.28 },
-  { id: 1, x: 24, y: 74, size: 2.5, dur: 15, delay: 1.5, opacity: 0.2 },
-  { id: 2, x: 38, y: 28, size: 4, dur: 11, delay: 0.8, opacity: 0.24 },
-  { id: 3, x: 52, y: 62, size: 3, dur: 14, delay: 2.1, opacity: 0.22 },
-  { id: 4, x: 68, y: 18, size: 4.5, dur: 16, delay: 0.5, opacity: 0.3 },
-  { id: 5, x: 82, y: 44, size: 2.5, dur: 13, delay: 1.8, opacity: 0.18 },
-  { id: 6, x: 91, y: 78, size: 3.5, dur: 17, delay: 0.9, opacity: 0.26 },
-  { id: 7, x: 14, y: 52, size: 3, dur: 14, delay: 2.7, opacity: 0.22 },
-  { id: 8, x: 45, y: 86, size: 4, dur: 12, delay: 1.1, opacity: 0.24 },
-  { id: 9, x: 75, y: 68, size: 3, dur: 15, delay: 0.3, opacity: 0.21 },
-  { id: 10, x: 61, y: 34, size: 2.5, dur: 11, delay: 2.4, opacity: 0.19 },
-  { id: 11, x: 31, y: 46, size: 3.5, dur: 16, delay: 1.3, opacity: 0.23 },
-];
-
-/* ═══════════════ Helpers ═══════════════ */
 function getGreeting(): { text: string; emoji: string } {
   const hour = new Date().getHours();
   if (hour < 12) return { text: 'صباح الخير', emoji: '☀️' };
@@ -99,289 +81,8 @@ function getDailyMotivation(): string {
   return MOTIVATIONAL_PHRASES[dayIndex];
 }
 
-/* ═══════════════ Counting Animated Number ═══════════════ */
-function CountUp({
-  target,
-  duration = 1.0,
-  className,
-}: {
-  target: number;
-  duration?: number;
-  className?: string;
-}) {
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    if (target === 0) {
-      setCount(0);
-      return;
-    }
-
-    let rafId = 0;
-    const startTime = performance.now();
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(elapsed / (duration * 1000), 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setCount(Math.round(eased * target));
-      if (progress < 1) {
-        rafId = requestAnimationFrame(step);
-      }
-    };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [target, duration]);
-
-  return <span className={className}>{count.toLocaleString('en-US')}</span>;
-}
-
-/* ═══════════════ Ambient Floating Particles (Parallax) ═══════════════ */
-function FloatingParticles({
-  parallaxX,
-  parallaxY,
-}: {
-  parallaxX: ReturnType<typeof useSpring>;
-  parallaxY: ReturnType<typeof useSpring>;
-}) {
-  const shiftX = useTransform(parallaxX, [-1, 1], [-18, 18]);
-  const shiftY = useTransform(parallaxY, [-1, 1], [-18, 18]);
-
-  return (
-    <motion.div
-      style={{ x: shiftX, y: shiftY }}
-      className="fixed inset-0 pointer-events-none overflow-hidden z-0"
-      aria-hidden
-    >
-      {PARTICLES.map((p) => (
-        <motion.div
-          key={p.id}
-          className="absolute rounded-full bg-indigo-500/70 dark:bg-indigo-300"
-          style={{
-            width: p.size,
-            height: p.size,
-            left: `${p.x}%`,
-            top: `${p.y}%`,
-          }}
-          animate={{
-            y: [0, -28, 0],
-            opacity: [p.opacity * 0.45, p.opacity, p.opacity * 0.45],
-            scale: [0.85, 1.2, 0.85],
-          }}
-          transition={{
-            duration: p.dur,
-            repeat: Infinity,
-            delay: p.delay,
-            ease: 'easeInOut',
-          }}
-        />
-      ))}
-    </motion.div>
-  );
-}
-
-/* ═══════════════ Spotlight + 3D Tilt Interactive Card ═══════════════ */
-interface SpotlightCardProps {
-  children: React.ReactNode;
-  className?: string;
-  spotlightColor?: string;
-  borderGlowColor?: string;
-  tiltIntensity?: number;
-  href?: string;
-  onClick?: () => void;
-}
-
-function SpotlightCard({
-  children,
-  className = '',
-  spotlightColor = 'rgba(99, 102, 241, 0.16)',
-  borderGlowColor = 'rgba(129, 140, 248, 0.6)',
-  tiltIntensity = 7,
-  href,
-  onClick,
-}: SpotlightCardProps) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [hovered, setHovered] = useState(false);
-
-  const mouseX = useMotionValue(-300);
-  const mouseY = useMotionValue(-300);
-  const smoothX = useSpring(mouseX, { stiffness: 280, damping: 26 });
-  const smoothY = useSpring(mouseY, { stiffness: 280, damping: 26 });
-
-  const rotateX = useMotionValue(0);
-  const rotateY = useMotionValue(0);
-  const springRotateX = useSpring(rotateX, { stiffness: 220, damping: 22 });
-  const springRotateY = useSpring(rotateY, { stiffness: 220, damping: 22 });
-
-  const surfaceGlow = useMotionTemplate`radial-gradient(280px circle at ${smoothX}px ${smoothY}px, ${spotlightColor}, transparent 72%)`;
-  const borderGlow = useMotionTemplate`radial-gradient(210px circle at ${smoothX}px ${smoothY}px, ${borderGlowColor}, transparent 70%)`;
-
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!cardRef.current) return;
-      const rect = cardRef.current.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
-      mouseX.set(px);
-      mouseY.set(py);
-
-      const nx = px / rect.width - 0.5;
-      const ny = py / rect.height - 0.5;
-      rotateX.set(-ny * tiltIntensity);
-      rotateY.set(nx * tiltIntensity);
-    },
-    [mouseX, mouseY, rotateX, rotateY, tiltIntensity]
-  );
-
-  const handleMouseEnter = useCallback(() => setHovered(true), []);
-
-  const handleMouseLeave = useCallback(() => {
-    setHovered(false);
-    rotateX.set(0);
-    rotateY.set(0);
-  }, [rotateX, rotateY]);
-
-  const innerContent = (
-    <motion.div
-      ref={cardRef}
-      onMouseMove={handleMouseMove}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onClick={onClick}
-      whileHover={{ y: -4, scale: 1.018 }}
-      whileTap={{ scale: 0.98 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-      style={{
-        rotateX: springRotateX,
-        rotateY: springRotateY,
-        transformPerspective: 900,
-      }}
-      className={`relative overflow-hidden h-full will-change-transform ${className}`}
-    >
-      {/* Dynamic cursor-tracking border highlight */}
-      <motion.div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[inherit] p-[1.5px] z-20 transition-opacity duration-300"
-        style={{
-          opacity: hovered ? 1 : 0,
-          background: borderGlow,
-          WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-          WebkitMaskComposite: 'xor',
-          maskComposite: 'exclude',
-        }}
-      />
-
-      {/* Dynamic cursor-tracking surface spotlight */}
-      <motion.div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[inherit] z-10 transition-opacity duration-300"
-        style={{
-          opacity: hovered ? 1 : 0,
-          background: surfaceGlow,
-        }}
-      />
-
-      <div className="relative z-10 h-full">{children}</div>
-    </motion.div>
-  );
-
-  if (href) {
-    return (
-      <Link href={href} className="block h-full focus:outline-none">
-        {innerContent}
-      </Link>
-    );
-  }
-
-  return innerContent;
-}
-
-/* ═══════════════ Magnetic Hero Button ═══════════════ */
-function MagneticCTAButton({
-  href,
-  children,
-}: {
-  href: string;
-  children: React.ReactNode;
-}) {
-  const btnRef = useRef<HTMLDivElement>(null);
-  const pullX = useMotionValue(0);
-  const pullY = useMotionValue(0);
-  const springPullX = useSpring(pullX, { stiffness: 260, damping: 18 });
-  const springPullY = useSpring(pullY, { stiffness: 260, damping: 18 });
-
-  const spotX = useMotionValue(0);
-  const spotY = useMotionValue(0);
-  const [active, setActive] = useState(false);
-
-  const spotBg = useMotionTemplate`radial-gradient(130px circle at ${spotX}px ${spotY}px, rgba(255,255,255,0.3), transparent 70%)`;
-
-  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!btnRef.current) return;
-    const rect = btnRef.current.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    spotX.set(px);
-    spotY.set(py);
-    pullX.set(((px / rect.width) - 0.5) * 10);
-    pullY.set(((py / rect.height) - 0.5) * 7);
-  };
-
-  const handleLeave = () => {
-    setActive(false);
-    pullX.set(0);
-    pullY.set(0);
-  };
-
-  return (
-    <motion.div
-      ref={btnRef}
-      onMouseMove={handleMove}
-      onMouseEnter={() => setActive(true)}
-      onMouseLeave={handleLeave}
-      style={{ x: springPullX, y: springPullY }}
-      whileTap={{ scale: 0.97 }}
-      className="flex-1"
-    >
-      <Link
-        href={href}
-        className="group relative w-full bg-gradient-to-r from-indigo-500 via-purple-600 to-pink-500 hover:brightness-110 text-white py-3.5 sm:py-4 px-6 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/35 hover:shadow-xl hover:shadow-pink-500/30 transition-all btn-shimmer cursor-pointer overflow-hidden"
-      >
-        <motion.span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 transition-opacity duration-200"
-          style={{ opacity: active ? 1 : 0, background: spotBg }}
-        />
-        <span className="relative z-10 flex items-center gap-2">{children}</span>
-      </Link>
-    </motion.div>
-  );
-}
-
-/* ═══════════════ Stagger Variants ═══════════════ */
-const staggerContainer = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.06 },
-  },
-};
-
-const staggerItem = {
-  hidden: { opacity: 0, y: 20, scale: 0.96 },
-  show: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
-  },
-};
-
-/* ═══════════════════════════════════════════════
-   ███  MAIN PAGE COMPONENT
-   ═══════════════════════════════════════════════ */
 export default function Home() {
   const router = useRouter();
-
   const [stats, setStats] = useState<Stats | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -389,76 +90,6 @@ export default function Home() {
 
   const [greeting, setGreeting] = useState({ text: 'أهلاً', emoji: '👋' });
   const [motivation, setMotivation] = useState('');
-
-  // Global cursor tracking for ambient parallax & page-wide subtle cursor aura
-  const normMouseX = useMotionValue(0);
-  const normMouseY = useMotionValue(0);
-  const smoothNormX = useSpring(normMouseX, { stiffness: 70, damping: 20 });
-  const smoothNormY = useSpring(normMouseY, { stiffness: 70, damping: 20 });
-
-  const cursorX = useMotionValue(-500);
-  const cursorY = useMotionValue(-500);
-  const smoothCursorX = useSpring(cursorX, { stiffness: 120, damping: 22 });
-  const smoothCursorY = useSpring(cursorY, { stiffness: 120, damping: 22 });
-  const [pointerActive, setPointerActive] = useState(false);
-
-  const pageAura = useMotionTemplate`radial-gradient(560px circle at ${smoothCursorX}px ${smoothCursorY}px, rgba(99, 102, 241, 0.11), transparent 70%)`;
-
-  // Hero card 3D & inner parallax
-  const heroRef = useRef<HTMLDivElement>(null);
-  const [heroHovered, setHeroHovered] = useState(false);
-  const heroMouseX = useMotionValue(0);
-  const heroMouseY = useMotionValue(0);
-  const smoothHeroMX = useSpring(heroMouseX, { stiffness: 200, damping: 22 });
-  const smoothHeroMY = useSpring(heroMouseY, { stiffness: 200, damping: 22 });
-
-  const heroRotateX = useMotionValue(0);
-  const heroRotateY = useMotionValue(0);
-  const springHeroRX = useSpring(heroRotateX, { stiffness: 180, damping: 20 });
-  const springHeroRY = useSpring(heroRotateY, { stiffness: 180, damping: 20 });
-
-  // Inner depth parallax offsets inside Hero
-  const innerOffsetX = useTransform(springHeroRY, [-6, 6], [-10, 10]);
-  const innerOffsetY = useTransform(springHeroRX, [-6, 6], [10, -10]);
-
-  const heroSurfaceGlow = useMotionTemplate`radial-gradient(380px circle at ${smoothHeroMX}px ${smoothHeroMY}px, rgba(165, 180, 252, 0.25), transparent 70%)`;
-  const heroBorderGlow = useMotionTemplate`radial-gradient(280px circle at ${smoothHeroMX}px ${smoothHeroMY}px, rgba(255, 255, 255, 0.55), transparent 70%)`;
-
-  const handleGlobalPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.pointerType !== 'mouse') return;
-      setPointerActive(true);
-      cursorX.set(e.clientX);
-      cursorY.set(e.clientY);
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = (e.clientY / window.innerHeight) * 2 - 1;
-      normMouseX.set(nx);
-      normMouseY.set(ny);
-    },
-    [cursorX, cursorY, normMouseX, normMouseY]
-  );
-
-  const handleHeroMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!heroRef.current) return;
-      const rect = heroRef.current.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
-      heroMouseX.set(px);
-      heroMouseY.set(py);
-      const nx = px / rect.width - 0.5;
-      const ny = py / rect.height - 0.5;
-      heroRotateX.set(-ny * 6.5);
-      heroRotateY.set(nx * 6.5);
-    },
-    [heroMouseX, heroMouseY, heroRotateX, heroRotateY]
-  );
-
-  const handleHeroMouseLeave = useCallback(() => {
-    setHeroHovered(false);
-    heroRotateX.set(0);
-    heroRotateY.set(0);
-  }, [heroRotateX, heroRotateY]);
 
   useEffect(() => {
     setGreeting(getGreeting());
@@ -668,26 +299,7 @@ export default function Home() {
   ];
 
   return (
-    <div
-      onPointerMove={handleGlobalPointerMove}
-      onPointerLeave={() => setPointerActive(false)}
-      className="min-h-screen pb-28 pt-0 md:pt-24 bg-[#f8fafc] dark:bg-[#0b0f19] page-ambient flex flex-col items-center relative"
-    >
-      {/* Page-wide ambient cursor aurora */}
-      <motion.div
-        aria-hidden
-        className="fixed inset-0 pointer-events-none z-0 transition-opacity duration-500"
-        style={{
-          opacity: pointerActive ? 1 : 0,
-          background: pageAura,
-        }}
-      />
-
-      {/* Parallax Floating Particles */}
-      <FloatingParticles parallaxX={smoothNormX} parallaxY={smoothNormY} />
-
-      <Navbar />
-
+    <InteractivePageShell>
       <main className="w-full max-w-2xl lg:max-w-3xl xl:max-w-4xl px-4 lg:px-8 py-4 lg:py-8 relative z-10">
         {/* ═══════════ GREETING HEADER ═══════════ */}
         <div className="flex items-center justify-between gap-3 mb-5 lg:mb-6">
@@ -730,10 +342,7 @@ export default function Home() {
           >
             {stats && (
               <>
-                <motion.div
-                  whileHover={{ scale: 1.08, y: -2 }}
-                  whileTap={{ scale: 0.94 }}
-                >
+                <motion.div whileHover={{ scale: 1.08, y: -2 }} whileTap={{ scale: 0.94 }}>
                   <Link
                     href="/stats"
                     title={`سلسلة التزام ${stats.streak} يوم`}
@@ -745,10 +354,7 @@ export default function Home() {
                   </Link>
                 </motion.div>
 
-                <motion.div
-                  whileHover={{ scale: 1.08, y: -2 }}
-                  whileTap={{ scale: 0.94 }}
-                >
+                <motion.div whileHover={{ scale: 1.08, y: -2 }} whileTap={{ scale: 0.94 }}>
                   <Link
                     href="/stats"
                     title={`إجمالي النقاط ${stats.xp} XP`}
@@ -777,172 +383,116 @@ export default function Home() {
           </motion.div>
         </div>
 
-        {/* ═══════════ HERO LEARNING CARD (3D Tilt + Border & Surface Spotlight + Depth Parallax) ═══════════ */}
+        {/* ═══════════ HERO LEARNING CARD ═══════════ */}
         {stats && (
-          <motion.div
-            ref={heroRef}
-            initial={{ opacity: 0, y: 20, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.6, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-            onMouseMove={handleHeroMouseMove}
-            onMouseEnter={() => setHeroHovered(true)}
-            onMouseLeave={handleHeroMouseLeave}
-            style={{
-              rotateX: springHeroRX,
-              rotateY: springHeroRY,
-              transformPerspective: 1100,
-            }}
-            className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800 dark:from-[#131b34] dark:via-[#161c38] dark:to-[#0f1426] border border-indigo-400/30 dark:border-indigo-500/25 p-5 sm:p-7 text-white shadow-2xl shadow-indigo-500/20 mb-5 lg:mb-6 will-change-transform"
-          >
-            {/* Dynamic cursor-reactive border glow */}
-            <motion.div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 rounded-3xl p-[1.5px] z-20 transition-opacity duration-300"
-              style={{
-                opacity: heroHovered ? 1 : 0,
-                background: heroBorderGlow,
-                WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                WebkitMaskComposite: 'xor',
-                maskComposite: 'exclude',
-              }}
-            />
-
-            {/* Dynamic cursor-reactive surface spotlight */}
-            <motion.div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 rounded-3xl z-[2] transition-opacity duration-300"
-              style={{
-                opacity: heroHovered ? 1 : 0,
-                background: heroSurfaceGlow,
-              }}
-            />
-
-            {/* Parallax Ambient Background Orbs */}
-            <motion.div
-              style={{ x: innerOffsetX, y: innerOffsetY }}
-              animate={{ scale: [1, 1.08, 1] }}
-              transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute -top-12 -left-12 w-60 h-60 bg-white/10 dark:bg-indigo-500/25 rounded-full blur-3xl pointer-events-none"
-            />
-            <motion.div
-              style={{ x: innerOffsetX, y: innerOffsetY }}
-              animate={{ scale: [1.05, 0.95, 1.05] }}
-              transition={{ duration: 13, repeat: Infinity, ease: 'easeInOut' }}
-              className="absolute -bottom-14 -right-14 w-64 h-64 bg-purple-400/20 dark:bg-purple-500/25 rounded-full blur-3xl pointer-events-none"
-            />
-
-            <div className="relative z-10">
-              {/* Top Level & Status Row */}
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <motion.div
-                  style={{ x: innerOffsetX }}
-                  className="inline-flex items-center gap-2 bg-white/15 dark:bg-white/10 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/25 text-xs sm:text-sm font-black shadow-sm"
+          <Hero3DCard className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800 dark:from-[#131b34] dark:via-[#161c38] dark:to-[#0f1426] border border-indigo-400/30 dark:border-indigo-500/25 p-5 sm:p-7 text-white shadow-2xl shadow-indigo-500/20 mb-5 lg:mb-6 will-change-transform">
+            {/* Top Level & Status Row */}
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div className="inline-flex items-center gap-2 bg-white/15 dark:bg-white/10 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/25 text-xs sm:text-sm font-black shadow-sm">
+                <motion.span
+                  className="text-base"
+                  animate={{ scale: [1, 1.2, 1], rotate: [0, 8, -8, 0] }}
+                  transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 3 }}
                 >
-                  <motion.span
-                    className="text-base"
-                    animate={{ scale: [1, 1.2, 1], rotate: [0, 8, -8, 0] }}
-                    transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 3 }}
-                  >
-                    🎯
-                  </motion.span>
-                  <span>المستوى {stats.level}</span>
-                  <span className="w-1 h-1 rounded-full bg-white/50" />
-                  <span className="text-white/85 font-semibold text-xs">{getLevelLabel(stats.level)}</span>
-                </motion.div>
-
-                <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-white/85 bg-black/20 dark:bg-black/35 backdrop-blur-md px-3 py-1 rounded-full border border-white/15">
-                  <Sparkles size={12} className="text-amber-300" />
-                  <span>{nextLevel ? `المستوى التالي: ${nextLevel}` : 'المستوى الأقصى 🏆'}</span>
-                </div>
+                  🎯
+                </motion.span>
+                <span>المستوى {stats.level}</span>
+                <span className="w-1 h-1 rounded-full bg-white/50" />
+                <span className="text-white/85 font-semibold text-xs">{getLevelLabel(stats.level)}</span>
               </div>
 
-              {/* Headline */}
-              <div className="mb-5">
-                <h2 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight mb-1.5 text-white">
-                  واصل رحلة إتقان الإنجليزية!
-                </h2>
-                <p className="text-xs sm:text-sm text-indigo-100/85 dark:text-slate-300 font-medium">
-                  أتقنت <span className="font-black text-white">{stats.masteredWords.toLocaleString('en-US')}</span> كلمة · ولديك{' '}
-                  <span className="font-black text-white">{stats.learnedWords.toLocaleString('en-US')}</span> كلمة في حصيلتك اللغوية
-                </p>
+              <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-white/85 bg-black/20 dark:bg-black/35 backdrop-blur-md px-3 py-1 rounded-full border border-white/15">
+                <Sparkles size={12} className="text-amber-300" />
+                <span>{nextLevel ? `المستوى التالي: ${nextLevel}` : 'المستوى الأقصى 🏆'}</span>
               </div>
+            </div>
 
-              {/* Smart XP / Mastery Progress Track */}
-              <div className="mb-5 bg-black/20 dark:bg-black/35 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/10">
-                <div className="flex justify-between items-center text-xs font-bold mb-2 text-white/95">
-                  <span className="flex items-center gap-1.5">
-                    <Zap size={13} className="text-amber-300 fill-amber-300" />
-                    <span>
-                      {hasLevelXPProgress
-                        ? `${xpInCurrentLevel.toLocaleString('en-US')} XP في المستوى ${stats.level}`
-                        : `${currentXP.toLocaleString('en-US')} XP مكتسبة`}
-                    </span>
-                  </span>
-                  <span className="text-[11px] text-white/75 font-semibold">
+            {/* Headline */}
+            <div className="mb-5">
+              <h2 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight mb-1.5 text-white">
+                واصل رحلة إتقان الإنجليزية!
+              </h2>
+              <p className="text-xs sm:text-sm text-indigo-100/85 dark:text-slate-300 font-medium">
+                أتقنت <span className="font-black text-white">{stats.masteredWords.toLocaleString('en-US')}</span> كلمة · ولديك{' '}
+                <span className="font-black text-white">{stats.learnedWords.toLocaleString('en-US')}</span> كلمة في حصيلتك اللغوية
+              </p>
+            </div>
+
+            {/* Smart XP / Mastery Progress Track */}
+            <div className="mb-5 bg-black/20 dark:bg-black/35 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/10">
+              <div className="flex justify-between items-center text-xs font-bold mb-2 text-white/95">
+                <span className="flex items-center gap-1.5">
+                  <Zap size={13} className="text-amber-300 fill-amber-300" />
+                  <span>
                     {hasLevelXPProgress
-                      ? `متبقي ${xpRemaining.toLocaleString('en-US')} XP للترقية`
-                      : nextLevel
-                        ? `هدفك القادم: ${nextLevel}`
-                        : `${Math.round((stats.learnedWords / 780) * 100)}% من المنهج الشامل`}
+                      ? `${xpInCurrentLevel.toLocaleString('en-US')} XP في المستوى ${stats.level}`
+                      : `${currentXP.toLocaleString('en-US')} XP مكتسبة`}
                   </span>
-                </div>
-
-                <div className="h-2.5 sm:h-3 bg-white/15 rounded-full overflow-hidden relative">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${levelProgress}%` }}
-                    transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1], delay: 0.25 }}
-                    className="h-full bg-gradient-to-r from-amber-300 via-pink-400 to-indigo-300 rounded-full relative"
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-shimmer" />
-                    <motion.div
-                      className="absolute top-1/2 left-0 -translate-y-1/2 w-3 h-3 rounded-full bg-white/80 blur-[2px]"
-                      animate={{ opacity: [0.4, 1, 0.4], scale: [0.85, 1.2, 0.85] }}
-                      transition={{ duration: 1.6, repeat: Infinity }}
-                    />
-                  </motion.div>
-                </div>
+                </span>
+                <span className="text-[11px] text-white/75 font-semibold">
+                  {hasLevelXPProgress
+                    ? `متبقي ${xpRemaining.toLocaleString('en-US')} XP للترقية`
+                    : nextLevel
+                      ? `هدفك القادم: ${nextLevel}`
+                      : `${Math.round((stats.learnedWords / 780) * 100)}% من المنهج الشامل`}
+                </span>
               </div>
 
-              {/* Action Row with Magnetic Primary CTA */}
-              <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
-                <MagneticCTAButton href="/learn">
-                  <span>متابعة مسار التعلم</span>
-                  <ChevronLeft
-                    size={18}
-                    className="transition-transform duration-200 group-hover:-translate-x-1"
+              <div className="h-2.5 sm:h-3 bg-white/15 rounded-full overflow-hidden relative">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${levelProgress}%` }}
+                  transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1], delay: 0.25 }}
+                  className="h-full bg-gradient-to-r from-amber-300 via-pink-400 to-indigo-300 rounded-full relative"
+                >
+                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-shimmer" />
+                  <motion.div
+                    className="absolute top-1/2 left-0 -translate-y-1/2 w-3 h-3 rounded-full bg-white/80 blur-[2px]"
+                    animate={{ opacity: [0.4, 1, 0.4], scale: [0.85, 1.2, 0.85] }}
+                    transition={{ duration: 1.6, repeat: Infinity }}
                   />
-                </MagneticCTAButton>
-
-                <motion.div whileHover={{ scale: 1.03, y: -1 }} whileTap={{ scale: 0.97 }}>
-                  {stats.reviewDue > 0 ? (
-                    <Link
-                      href="/review"
-                      className="bg-white/10 hover:bg-white/20 border border-white/25 text-white py-3.5 sm:py-4 px-5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all backdrop-blur-md cursor-pointer"
-                    >
-                      <span className="relative flex h-2 w-2">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-300 opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-teal-400" />
-                      </span>
-                      <RotateCcw size={15} />
-                      <span>مراجعة الكلمات ({stats.reviewDue.toLocaleString('en-US')})</span>
-                    </Link>
-                  ) : (
-                    <Link
-                      href="/roleplay"
-                      className="bg-white/10 hover:bg-white/20 border border-white/25 text-white py-3.5 sm:py-4 px-5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all backdrop-blur-md cursor-pointer"
-                    >
-                      <MessageSquare size={16} />
-                      <span>محادثة AI (+30 XP)</span>
-                    </Link>
-                  )}
                 </motion.div>
               </div>
             </div>
-          </motion.div>
+
+            {/* Action Row with Magnetic Primary CTA */}
+            <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+              <MagneticButton href="/learn">
+                <span>متابعة مسار التعلم</span>
+                <ChevronLeft
+                  size={18}
+                  className="transition-transform duration-200 group-hover:-translate-x-1"
+                />
+              </MagneticButton>
+
+              <motion.div whileHover={{ scale: 1.03, y: -1 }} whileTap={{ scale: 0.97 }}>
+                {stats.reviewDue > 0 ? (
+                  <Link
+                    href="/review"
+                    className="bg-white/10 hover:bg-white/20 border border-white/25 text-white py-3.5 sm:py-4 px-5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all backdrop-blur-md cursor-pointer"
+                  >
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-300 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-teal-400" />
+                    </span>
+                    <RotateCcw size={15} />
+                    <span>مراجعة الكلمات ({stats.reviewDue.toLocaleString('en-US')})</span>
+                  </Link>
+                ) : (
+                  <Link
+                    href="/roleplay"
+                    className="bg-white/10 hover:bg-white/20 border border-white/25 text-white py-3.5 sm:py-4 px-5 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all backdrop-blur-md cursor-pointer"
+                  >
+                    <MessageSquare size={16} />
+                    <span>محادثة AI (+30 XP)</span>
+                  </Link>
+                )}
+              </motion.div>
+            </div>
+          </Hero3DCard>
         )}
 
-        {/* ═══════════ DAILY QUEST (Interactive Spotlight) ═══════════ */}
+        {/* ═══════════ DAILY QUEST ═══════════ */}
         {stats && (
           <motion.div
             initial={{ opacity: 0, y: 15 }}
@@ -965,9 +515,7 @@ export default function Home() {
                 <div className="flex items-center gap-3">
                   <motion.div
                     animate={
-                      dailyComplete
-                        ? { rotate: [0, -10, 10, 0], scale: [1, 1.1, 1] }
-                        : undefined
+                      dailyComplete ? { rotate: [0, -10, 10, 0], scale: [1, 1.1, 1] } : undefined
                     }
                     transition={{ duration: 0.7, repeat: dailyComplete ? Infinity : 0, repeatDelay: 4 }}
                     className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center shadow-md flex-none ${
@@ -1019,7 +567,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Progress Bar */}
               <div className="relative w-full h-2.5 sm:h-3 rounded-full bg-slate-200/70 dark:bg-slate-800/80 overflow-hidden">
                 <motion.div
                   initial={{ width: 0 }}
@@ -1035,7 +582,6 @@ export default function Home() {
                 </motion.div>
               </div>
 
-              {/* Interactive Step Nodes */}
               <div className="flex justify-between items-center mt-2 px-0.5">
                 {Array.from({ length: dailyGoal }, (_, i) => {
                   const done = i < dailyProgress;
@@ -1060,7 +606,7 @@ export default function Home() {
           </motion.div>
         )}
 
-        {/* ═══════════ 4 STATS CARDS (Spotlight + 3D Tilt + Fixed En-US CountUp) ═══════════ */}
+        {/* ═══════════ 4 STATS CARDS ═══════════ */}
         {stats && (
           <motion.div
             variants={staggerContainer}
@@ -1075,6 +621,7 @@ export default function Home() {
                   spotlightColor={item.spotlight}
                   borderGlowColor={item.borderGlow}
                   tiltIntensity={7}
+                  fullHeight
                   className={`group rounded-2xl sm:rounded-3xl p-4 sm:p-5 border ${item.border} bg-white/90 dark:bg-slate-900/80 bg-gradient-to-br ${item.accentBg} shadow-xs hover:shadow-xl ${item.shadowHover} ${
                     item.isStreak && stats.streak > 0 ? 'streak-glow' : ''
                   }`}
@@ -1123,7 +670,7 @@ export default function Home() {
           </motion.div>
         )}
 
-        {/* ═══════════ QUICK NAVIGATION: 6 SYMMETRICAL SPOTLIGHT GATEWAYS ═══════════ */}
+        {/* ═══════════ QUICK NAVIGATION: 6 SYMMETRICAL GATEWAYS ═══════════ */}
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
@@ -1160,6 +707,7 @@ export default function Home() {
                   spotlightColor={item.spotlight}
                   borderGlowColor={item.borderGlow}
                   tiltIntensity={7}
+                  fullHeight
                   className={`group rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800/90 bg-white/90 dark:bg-slate-900/80 shadow-xs hover:shadow-xl ${item.shadowHover}`}
                 >
                   <div className="flex flex-col justify-between h-full">
@@ -1197,6 +745,6 @@ export default function Home() {
           </motion.div>
         </motion.div>
       </main>
-    </div>
+    </InteractivePageShell>
   );
 }
