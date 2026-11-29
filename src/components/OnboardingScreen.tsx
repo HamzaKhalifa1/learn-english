@@ -25,6 +25,7 @@ interface OnboardingScreenProps {
 export default function OnboardingScreen({ className = '' }: OnboardingScreenProps) {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [direction, setDirection] = useState<number>(1);
   const [checkingAuth, setCheckingAuth] = useState(true);
 
   // If the user is already authenticated (just signed in with Google), skip the
@@ -51,7 +52,6 @@ export default function OnboardingScreen({ className = '' }: OnboardingScreenPro
       />
     );
   }
-  const [direction, setDirection] = useState<number>(1);
 
   const goToStep = (nextStep: 1 | 2 | 3) => {
     setDirection(nextStep > step ? 1 : -1);
