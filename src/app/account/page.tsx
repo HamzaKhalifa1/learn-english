@@ -19,8 +19,6 @@ import {
   BookOpen,
   Calendar,
   LogIn,
-  Copy,
-  Check,
   AlertCircle,
 } from 'lucide-react';
 import LoadingScreen from '@/components/LoadingScreen';
@@ -77,8 +75,7 @@ function AccountContent() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [resettingPlacement, setResettingPlacement] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
-  const [showSetupBanner, setShowSetupBanner] = useState(false);
-  const [copiedCallback, setCopiedCallback] = useState(false);
+  const [unavailableNotice, setUnavailableNotice] = useState(false);
 
   const loadAccount = async () => {
     try {
@@ -190,15 +187,6 @@ function AccountContent() {
     } catch {
       setLoggingOut(false);
     }
-  };
-
-  const copyCallbackUrl = async () => {
-    if (!account?.callbackUrl) return;
-    try {
-      await navigator.clipboard.writeText(account.callbackUrl);
-      setCopiedCallback(true);
-      setTimeout(() => setCopiedCallback(false), 2000);
-    } catch {}
   };
 
   if (loading || !account) {
@@ -403,7 +391,7 @@ function AccountContent() {
                     mode="link"
                     next="/account"
                     providerMode={providerMode}
-                    onUnconfigured={() => setShowSetupBanner(true)}
+                    onUnconfigured={() => setUnavailableNotice(true)}
                     variant="gradient"
                     size="md"
                     label="ربط وحفظ تقدمي بحساب Google"
@@ -413,7 +401,7 @@ function AccountContent() {
                     mode="fresh"
                     next="/account"
                     providerMode={providerMode}
-                    onUnconfigured={() => setShowSetupBanner(true)}
+                    onUnconfigured={() => setUnavailableNotice(true)}
                     variant="white"
                     size="md"
                     label="الدخول بحساب Google آخر"
@@ -421,32 +409,16 @@ function AccountContent() {
                 </div>
 
                 <AnimatePresence>
-                  {showSetupBanner && providerMode === 'unconfigured' && (
+                  {unavailableNotice && providerMode === 'unconfigured' && (
                     <motion.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 space-y-2">
-                        <div className="font-black flex items-center gap-1.5">
-                          <AlertCircle size={15} />
-                          <span>مفاتيح Google OAuth غير مضافة بعد في .env.local</span>
-                        </div>
-                        <p>
-                          أضف <code className="font-mono">GOOGLE_CLIENT_ID</code> و{' '}
-                          <code className="font-mono">GOOGLE_CLIENT_SECRET</code> واستخدم رابط العودة التالي:
-                        </p>
-                        <div className="flex items-center gap-2 bg-white/80 dark:bg-slate-900/90 p-2 rounded-xl border border-amber-200 dark:border-slate-700" dir="ltr">
-                          <code className="text-[11px] font-mono truncate flex-1">{account.callbackUrl}</code>
-                          <button
-                            type="button"
-                            onClick={copyCallbackUrl}
-                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            {copiedCallback ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-                          </button>
-                        </div>
+                      <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2 font-bold">
+                        <AlertCircle size={15} className="shrink-0" />
+                        <span>خدمة الربط عبر Google قيد التفعيل حالياً. يمكنك متابعة التعلم كضيف أو تحميل نسخة احتياطية لبياناتك.</span>
                       </div>
                     </motion.div>
                   )}
@@ -472,7 +444,7 @@ function AccountContent() {
                   mode="fresh"
                   next="/account"
                   providerMode={providerMode}
-                  onUnconfigured={() => setShowSetupBanner(true)}
+                  onUnconfigured={() => setUnavailableNotice(true)}
                   variant="white"
                   size="sm"
                   label="تبديل حساب Google"

@@ -13,10 +13,7 @@ import {
   User as UserIcon,
   ArrowLeft,
   AlertCircle,
-  Copy,
-  Check,
   Settings,
-  LogIn,
   Loader2,
 } from 'lucide-react';
 import LoadingScreen from '@/components/LoadingScreen';
@@ -53,9 +50,10 @@ interface AuthStatusData {
 const ERROR_MESSAGES: Record<string, string> = {
   cancelled: 'تم إلغاء تسجيل الدخول بحساب Google. يمكنك المحاولة مجدداً أو الدخول كضيف في أي وقت.',
   invalid_state: 'انتهت صلاحية جلسة التحقق الأمنية. يرجى إعادة المحاولة.',
-  token_exchange_failed: 'تعذر إتمام الاتصال بخوادم Google. تأكد من صحة مفاتيح OAuth ورابط إعادة التوجيه.',
+  token_exchange_failed: 'تعذر إتمام الاتصال بخوادم Google. يرجى المحاولة مرة أخرى لاحقاً.',
   profile_fetch_failed: 'تعذر جلب بيانات الملف الشخصي من Google.',
   email_unverified: 'يجب أن يكون بريدك الإلكتروني في Gmail مؤكداً للمتابعة.',
+  google_not_configured: 'تسجيل الدخول عبر Google قيد التفعيل حالياً. يمكنك المتابعة كضيف وسيتم حفظ تقدمك على هذا المتصفح.',
   oauth_callback_error: 'حدث خطأ غير متوقع أثناء تسجيل الدخول بحساب Google.',
 };
 
@@ -70,8 +68,7 @@ function LoginContent() {
   const [status, setStatus] = useState<AuthStatusData | null>(null);
   const [loading, setLoading] = useState(true);
   const [enteringGuest, setEnteringGuest] = useState(false);
-  const [showSetupGuide, setShowSetupGuide] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [unavailableNotice, setUnavailableNotice] = useState(false);
 
   useEffect(() => {
     fetch('/api/auth/status', { cache: 'no-store' })
@@ -79,16 +76,11 @@ function LoginContent() {
       .then((res) => {
         if (res?.success && res.data) {
           setStatus(res.data);
-          if (errorParam === 'google_not_configured' || res.data.providerMode === 'unconfigured') {
-            if (errorParam === 'google_not_configured') {
-              setShowSetupGuide(true);
-            }
-          }
         }
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [errorParam]);
+  }, []);
 
   // Auto-trigger Supabase Google OAuth when redirected via /api/auth/google fallback
   useEffect(() => {
@@ -119,14 +111,6 @@ function LoginContent() {
     }
   };
 
-  const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 2000);
-    } catch {}
-  };
-
   if (loading || triggerParam === 'supabase-google') {
     return (
       <LoadingScreen
@@ -145,7 +129,11 @@ function LoginContent() {
   const hasExistingGuestProgress = Boolean(
     status?.isGuest && user && (user.xp > 0 || user.placement_completed > 0)
   );
-  const errorText = errorParam ? ERROR_MESSAGES[errorParam] : null;
+  const errorText = errorParam
+    ? ERROR_MESSAGES[errorParam] || ERROR_MESSAGES.oauth_callback_error
+    : unavailableNotice
+      ? ERROR_MESSAGES.google_not_configured
+      : null;
 
   return (
     <InteractivePageShell>
@@ -264,7 +252,7 @@ function LoginContent() {
                   mode="fresh"
                   next="/"
                   providerMode={status.providerMode}
-                  onUnconfigured={() => setShowSetupGuide(true)}
+                  onUnconfigured={() => setUnavailableNotice(true)}
                   variant="outline"
                   size="md"
                   label="تبديل أو تسجيل الدخول بحساب Google آخر"
@@ -316,7 +304,7 @@ function LoginContent() {
                   mode={hasExistingGuestProgress ? 'link' : 'login'}
                   next={nextParam}
                   providerMode={status?.providerMode}
-                  onUnconfigured={() => setShowSetupGuide(true)}
+                  onUnconfigured={() => setUnavailableNotice(true)}
                   variant="gradient"
                   size="lg"
                   label={
@@ -332,7 +320,7 @@ function LoginContent() {
                     mode="fresh"
                     next={nextParam}
                     providerMode={status?.providerMode}
-                    onUnconfigured={() => setShowSetupGuide(true)}
+                    onUnconfigured={() => setUnavailableNotice(true)}
                     variant="white"
                     size="md"
                     label="تسجيل الدخول بحساب Google آخر موجود مسبقاً"
@@ -368,74 +356,6 @@ function LoginContent() {
               </div>
             </div>
           )}
-
-          {/* Setup Guide if Google OAuth Keys are Missing Yet */}
-          <AnimatePresence>
-            {showSetupGuide && status?.providerMode === 'unconfigured' && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="overflow-hidden"
-              >
-                <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/70 dark:border-amber-700/50 text-right space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-black text-sm text-amber-900 dark:text-amber-300 flex items-center gap-2">
-                      <LogIn size={16} />
-                      <span>يلزم تفعيل مفاتيح Google OAuth لربط Gmail</span>
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setShowSetupGuide(false)}
-                      className="text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                    >
-                      إخفاء
-                    </button>
-                  </div>
-
-                  <p className="text-xs text-amber-800 dark:text-amber-200/90 leading-relaxed">
-                    نظام الحسابات والمزامنة جاهز بالكامل! لإتاحة زر الدخول المباشر بـ Google:
-                  </p>
-
-                  <ol className="text-xs text-amber-900 dark:text-amber-100/90 space-y-2 list-decimal list-inside leading-relaxed">
-                    <li>
-                      افتح{' '}
-                      <a
-                        href="https://console.cloud.google.com/apis/credentials"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline font-bold text-indigo-600 dark:text-indigo-400"
-                      >
-                        Google Cloud Console (Credentials)
-                      </a>{' '}
-                      وأنشئ <strong>OAuth 2.0 Client ID</strong> من نوع Web application.
-                    </li>
-                    <li>
-                      أضف رابط إعادة التوجيه التالي في <strong>Authorized redirect URIs</strong>:
-                      <div className="mt-1.5 flex items-center gap-2 bg-white/90 dark:bg-slate-900/90 border border-amber-200 dark:border-slate-700 rounded-xl p-2" dir="ltr">
-                        <code className="text-[11px] font-mono text-slate-700 dark:text-slate-200 truncate flex-1">
-                          {status.callbackUrl}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => copyText('cb', status.callbackUrl)}
-                          className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900 text-slate-600 dark:text-slate-300 cursor-pointer"
-                          title="نسخ الرابط"
-                        >
-                          {copiedKey === 'cb' ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-                        </button>
-                      </div>
-                    </li>
-                    <li>
-                      أضف <code className="font-mono px-1 bg-white/70 dark:bg-slate-900 rounded">GOOGLE_CLIENT_ID</code> و{' '}
-                      <code className="font-mono px-1 bg-white/70 dark:bg-slate-900 rounded">GOOGLE_CLIENT_SECRET</code> داخل ملف{' '}
-                      <code className="font-mono px-1 bg-white/70 dark:bg-slate-900 rounded">.env.local</code> (أو فعّل Google Provider في Supabase Dashboard).
-                    </li>
-                  </ol>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </Hero3DCard>
 
         {/* 3 Feature Benefits Cards */}
