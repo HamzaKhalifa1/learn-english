@@ -189,17 +189,27 @@ export default function RoleplayChatModal({ scenario, onClose, onFinish }: Props
       const userApiKey = typeof window !== 'undefined' ? localStorage.getItem('user_ai_api_key') || undefined : undefined;
       const userProvider = typeof window !== 'undefined' ? localStorage.getItem('user_ai_provider') || undefined : undefined;
 
-      const res = await fetch('/api/roleplay/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scenarioId: scenario.id,
-          messages: chatHistory,
-          userMessage: content,
-          userApiKey,
-          userProvider,
-        }),
-      });
+      // Client-side safety timeout: abort if server takes too long
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s max wait
+
+      let res: Response;
+      try {
+        res = await fetch('/api/roleplay/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scenarioId: scenario.id,
+            messages: chatHistory,
+            userMessage: content,
+            userApiKey,
+            userProvider,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       const data = await res.json();
       if (data.success && data.data) {
@@ -243,15 +253,20 @@ export default function RoleplayChatModal({ scenario, onClose, onFinish }: Props
             });
         }
       }
-    } catch {
-      // Fallback response if network error
+    } catch (err: unknown) {
+      // Distinguish timeout/abort from other network errors
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
       setMessages(prev => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           sender: 'assistant',
-          text: 'That is wonderful! Let us keep practicing our English.',
-          textAr: 'هذا رائع! دعنا نواصل التدريب على الإنجليزية معاً.',
+          text: isTimeout
+            ? 'استغرق الرد وقتاً طويلاً، يُرجى المحاولة مجدداً.'
+            : 'That is wonderful! Let us keep practicing our English.',
+          textAr: isTimeout
+            ? 'استغرق الرد وقتاً طويلاً، يُرجى المحاولة مجدداً.'
+            : 'هذا رائع! دعنا نواصل التدريب على الإنجليزية معاً.',
         },
       ]);
     } finally {

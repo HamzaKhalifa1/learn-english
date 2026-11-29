@@ -1,9 +1,59 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { getScenario, SuggestedReply, RoleplayScenario, TargetWordDetail } from '@/data/roleplayScenarios';
+
+export const maxDuration = 30;
 
 interface ChatMessage {
   sender: 'user' | 'assistant';
   text: string;
+}
+
+const DEFAULT_GEMINI_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-2.0-flash',
+];
+
+const EXCLUDED_GEMINI_MODEL_FRAGMENTS = [
+  'image',
+  'tts',
+  'audio',
+  'live',
+  'embedding',
+  'aqa',
+  'robotics',
+  'computer-use',
+  'deep-research',
+  'veo',
+  'imagen',
+  'customtools',
+  'gemma',
+];
+
+const geminiModelsCache = new Map<string, { models: string[]; expiresAt: number }>();
+const workingGeminiModelCache = new Map<string, { model: string; expiresAt: number }>();
+
+function getKeyFingerprint(apiKey: string): string {
+  return crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Check which target words appear in text
@@ -24,42 +74,73 @@ interface AIRoleplayResponse {
   suggestions: SuggestedReply[];
 }
 
-// Dynamically list models supported by the user's Gemini API key
+function rankGeminiChatModel(name: string): number {
+  const lower = name.toLowerCase();
+  if (lower === 'gemini-2.5-flash') return 0;
+  if (lower === 'gemini-2.5-flash-lite') return 1;
+  if (lower === 'gemini-3-flash-preview' || lower === 'gemini-3-flash') return 2;
+  if (lower === 'gemini-3.5-flash' || lower === 'gemini-3.8-flash') return 3;
+  if (lower.includes('flash-lite')) return 4;
+  if (lower.includes('flash') && !lower.includes('thinking')) return 5;
+  if (lower.includes('flash')) return 6;
+  if (lower.includes('pro')) return 20;
+  return 15;
+}
+
+// Dynamically list fast chat-capable models supported by the user's Gemini API key (with caching & timeout)
 async function getAvailableGeminiModels(apiKey: string): Promise<string[]> {
+  const keyId = getKeyFingerprint(apiKey);
+  const now = Date.now();
+  const cached = geminiModelsCache.get(keyId);
+  const preferred = workingGeminiModelCache.get(keyId);
+
+  if (cached && now < cached.expiresAt) {
+    if (preferred && now < preferred.expiresAt) {
+      return [preferred.model, ...cached.models.filter(m => m !== preferred.model)];
+    }
+    return cached.models;
+  }
+
   try {
-    const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`;
-    const res = await fetch(listUrl, {
-      headers: {
-        'x-goog-api-key': apiKey,
+    const listUrl = `https://generativelanguage.googleapis.com/v1beta/models`;
+    const res = await fetchWithTimeout(
+      listUrl,
+      {
+        headers: {
+          'x-goog-api-key': apiKey,
+        },
       },
-    });
+      2200
+    );
 
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.models)) {
         const supported = data.models
           .filter((m: any) => m.supportedGenerationMethods?.includes('generateContent'))
-          .map((m: any) => m.name.replace(/^models\//, ''));
+          .map((m: any) => String(m.name || '').replace(/^models\//, ''))
+          .filter((name: string) => {
+            const lower = name.toLowerCase();
+            return (
+              lower.startsWith('gemini-') &&
+              !EXCLUDED_GEMINI_MODEL_FRAGMENTS.some(frag => lower.includes(frag))
+            );
+          });
 
-        const rank = (name: string) => {
-          if (name === 'gemini-3.8-flash') return 0;
-          if (name === 'gemini-3.5-flash') return 1;
-          if (name === 'gemini-3.5-flash-lite') return 2;
-          if (name === 'gemini-3.1-pro-preview') return 3;
-          if (name === 'gemini-3-flash-preview') return 4;
-          if (name.includes('gemini-3.8')) return 5;
-          if (name.includes('gemini-3.5')) return 6;
-          if (name.includes('gemini-3.1')) return 7;
-          if (name.includes('gemini-3')) return 8;
-          return 99; // Deprecated 2.x and 1.x models go to the very end
-        };
+        // Prefer fast chat models (Flash / Flash-Lite) first and avoid slow Pro/thinking models when Flash exists
+        const fastModels = supported.filter((m: string) => m.toLowerCase().includes('flash'));
+        const candidates = fastModels.length > 0 ? fastModels : supported;
+        candidates.sort((a: string, b: string) => rankGeminiChatModel(a) - rankGeminiChatModel(b));
 
-        // Filter out deprecated 2.x and 1.x models if modern 3.x models are present
-        const modern3x = supported.filter((m: string) => m.includes('gemini-3'));
-        const targetList = modern3x.length > 0 ? modern3x : supported;
-        targetList.sort((a: string, b: string) => rank(a) - rank(b));
-        if (targetList.length > 0) {
-          return targetList;
+        if (candidates.length > 0) {
+          geminiModelsCache.set(keyId, {
+            models: candidates,
+            expiresAt: now + 10 * 60_000,
+          });
+          if (preferred && now < preferred.expiresAt) {
+            return [preferred.model, ...candidates.filter((m: string) => m !== preferred.model)];
+          }
+          return candidates;
         }
       }
     }
@@ -67,14 +148,10 @@ async function getAvailableGeminiModels(apiKey: string): Promise<string[]> {
     console.warn('Could not list Gemini models dynamically:', e);
   }
 
-  // Fallback list of current models recommended by Google AI Studio
-  return [
-    'gemini-3.8-flash',
-    'gemini-3.5-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-pro-preview',
-    'gemini-3-flash-preview',
-  ];
+  if (preferred && now < preferred.expiresAt) {
+    return [preferred.model, ...DEFAULT_GEMINI_MODELS.filter(m => m !== preferred.model)];
+  }
+  return DEFAULT_GEMINI_MODELS;
 }
 
 async function callLLMProvider(
@@ -84,15 +161,17 @@ async function callLLMProvider(
   unusedWords: string[],
   userApiKey?: string,
   userProvider?: string
-): Promise<AIRoleplayResponse | null> {
+): Promise<{ result: AIRoleplayResponse | null; fallbackReason?: string }> {
   const geminiKey = (userProvider === 'gemini' && userApiKey) || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || (!userProvider && (userApiKey?.startsWith('AIzaSy') || userApiKey?.startsWith('AQ.')) ? userApiKey : undefined);
   const groqKey = (userProvider === 'groq' && userApiKey) || process.env.GROQ_API_KEY || (!userProvider && userApiKey?.startsWith('gsk_') ? userApiKey : undefined);
   const openaiKey = (userProvider === 'openai' && userApiKey) || process.env.OPENAI_API_KEY || (!userProvider && userApiKey?.startsWith('sk-') ? userApiKey : undefined);
 
   if (!geminiKey && !groqKey && !openaiKey) {
-    return null; // No key configured, fallback to contextual engine
+    return { result: null }; // No key configured, fallback to contextual engine
   }
 
+  const startedAt = Date.now();
+  const TOTAL_BUDGET_MS = 7800; // Stay comfortably under serverless 10s gateway limits
   const historyText = messages
     .slice(-8)
     .map(m => `${m.sender === 'user' ? 'Learner' : scenario.character.name}: ${m.text}`)
@@ -135,26 +214,46 @@ Learner: "${userMessage}"
 
 Generate in-character response in JSON:`;
 
-  // 1. Google Gemini (Dynamic model detection: 3.1 Pro / 3 Flash / 2.5 Flash etc.)
+  // 1. Google Gemini (Fast Flash-first selection with strict timeout budget)
   if (geminiKey) {
+    const keyId = getKeyFingerprint(geminiKey);
     const models = await getAvailableGeminiModels(geminiKey);
-    for (const model of models.slice(0, 5)) {
+    let lastErrorReason: string | undefined;
+
+    for (const model of models.slice(0, 3)) {
+      const remaining = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+      if (remaining < 1800) {
+        lastErrorReason = lastErrorReason || 'timeout';
+        break;
+      }
+
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': geminiKey,
-          },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            generationConfig: {
-              responseMimeType: 'application/json',
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const generationConfig: Record<string, any> = {
+          responseMimeType: 'application/json',
+          temperature: 0.7,
+          maxOutputTokens: 350,
+        };
+        if (model.includes('gemini-2.5-flash') && !model.includes('lite')) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+
+        const res = await fetchWithTimeout(
+          url,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiKey,
             },
-          }),
-        });
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              generationConfig,
+            }),
+          },
+          Math.min(5500, remaining)
+        );
 
         if (res.ok) {
           const data = await res.json();
@@ -163,42 +262,72 @@ Generate in-character response in JSON:`;
             const clean = rawText.replace(/```json\n?/g, '').replace(/```/g, '').trim();
             const parsed = JSON.parse(clean);
             if (parsed.reply && parsed.replyAr) {
+              workingGeminiModelCache.set(keyId, {
+                model,
+                expiresAt: Date.now() + 30 * 60_000,
+              });
               return {
-                reply: parsed.reply,
-                replyAr: parsed.replyAr,
-                tip: parsed.tip,
-                suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                result: {
+                  reply: parsed.reply,
+                  replyAr: parsed.replyAr,
+                  tip: parsed.tip,
+                  suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                },
               };
             }
           }
+        } else {
+          lastErrorReason = `http_${res.status}`;
+          // Do not retry other models when key is unauthorized
+          if (res.status === 401 || res.status === 403) {
+            break;
+          }
         }
-      } catch (e) {
+      } catch (e: any) {
+        lastErrorReason = e?.name === 'AbortError' ? 'timeout' : 'network';
         console.warn(`Gemini API call failed with model ${model}:`, e);
       }
+    }
+
+    if (userApiKey) {
+      return { result: null, fallbackReason: lastErrorReason || 'unavailable' };
     }
   }
 
   // 2. Groq (Llama-3.3-70b / Llama-3.1-8b)
   if (groqKey) {
-    const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+    const models = ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'];
+    let lastErrorReason: string | undefined;
+
     for (const model of models) {
+      const remaining = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+      if (remaining < 1800) {
+        lastErrorReason = lastErrorReason || 'timeout';
+        break;
+      }
+
       try {
-        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${groqKey}`,
+        const res = await fetchWithTimeout(
+          'https://api.groq.com/openai/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${groqKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+              ],
+              response_format: { type: 'json_object' },
+              temperature: 0.7,
+              max_tokens: 350,
+            }),
           },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
-            response_format: { type: 'json_object' },
-            temperature: 0.7,
-          }),
-        });
+          Math.min(5500, remaining)
+        );
 
         if (res.ok) {
           const data = await res.json();
@@ -208,62 +337,87 @@ Generate in-character response in JSON:`;
             const parsed = JSON.parse(clean);
             if (parsed.reply && parsed.replyAr) {
               return {
-                reply: parsed.reply,
-                replyAr: parsed.replyAr,
-                tip: parsed.tip,
-                suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                result: {
+                  reply: parsed.reply,
+                  replyAr: parsed.replyAr,
+                  tip: parsed.tip,
+                  suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                },
               };
             }
           }
+        } else {
+          lastErrorReason = `http_${res.status}`;
+          if (res.status === 401 || res.status === 403) break;
         }
-      } catch (e) {
+      } catch (e: any) {
+        lastErrorReason = e?.name === 'AbortError' ? 'timeout' : 'network';
         console.warn(`Groq API call failed with model ${model}:`, e);
       }
+    }
+
+    if (userApiKey) {
+      return { result: null, fallbackReason: lastErrorReason || 'unavailable' };
     }
   }
 
   // 3. OpenAI (GPT-4o-mini)
   if (openaiKey) {
-    try {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          response_format: { type: 'json_object' },
-          temperature: 0.7,
-        }),
-      });
+    const remaining = TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    if (remaining >= 1800) {
+      try {
+        const res = await fetchWithTimeout(
+          'https://api.openai.com/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${openaiKey}`,
+            },
+            body: JSON.stringify({
+              model: 'gpt-4o-mini',
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+              ],
+              response_format: { type: 'json_object' },
+              temperature: 0.7,
+              max_tokens: 350,
+            }),
+          },
+          Math.min(6500, remaining)
+        );
 
-      if (res.ok) {
-        const data = await res.json();
-        const rawText = data?.choices?.[0]?.message?.content;
-        if (rawText) {
-          const clean = rawText.replace(/```json\n?/g, '').replace(/```/g, '').trim();
-          const parsed = JSON.parse(clean);
-          if (parsed.reply && parsed.replyAr) {
-            return {
-              reply: parsed.reply,
-              replyAr: parsed.replyAr,
-              tip: parsed.tip,
-              suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
-            };
+        if (res.ok) {
+          const data = await res.json();
+          const rawText = data?.choices?.[0]?.message?.content;
+          if (rawText) {
+            const clean = rawText.replace(/```json\n?/g, '').replace(/```/g, '').trim();
+            const parsed = JSON.parse(clean);
+            if (parsed.reply && parsed.replyAr) {
+              return {
+                result: {
+                  reply: parsed.reply,
+                  replyAr: parsed.replyAr,
+                  tip: parsed.tip,
+                  suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+                },
+              };
+            }
           }
         }
+        return { result: null, fallbackReason: `http_${res.status}` };
+      } catch (e: any) {
+        console.warn('OpenAI API call failed:', e);
+        return {
+          result: null,
+          fallbackReason: e?.name === 'AbortError' ? 'timeout' : 'network',
+        };
       }
-    } catch (e) {
-      console.warn('OpenAI API call failed:', e);
     }
   }
 
-  return null;
+  return { result: null };
 }
 
 // ── 2. Deep Contextual Dialogue Engine (Realistic Fallback) ───────────────────
@@ -836,7 +990,7 @@ export async function POST(req: Request) {
     const unusedWords = scenario.targetWords.filter(tw => !usedSet.has(tw.toLowerCase()));
 
     // 5. Try real LLM AI Provider first (User's custom key or Server ENV key)
-    const aiRes = await callLLMProvider(
+    const { result: aiRes } = await callLLMProvider(
       scenario,
       messages,
       userMessage,
