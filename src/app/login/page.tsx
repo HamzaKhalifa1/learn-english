@@ -63,6 +63,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const errorParam = searchParams.get('error');
+  const deletedParam = searchParams.get('deleted') === '1';
   const nextParam = sanitizeRedirectPath(searchParams.get('next'));
   const triggerParam = searchParams.get('trigger');
   const switchParam = searchParams.get('switch') === '1';
@@ -190,6 +191,21 @@ function LoginContent() {
             >
               <AlertCircle size={18} className="shrink-0 mt-0.5" />
               <span>{errorText}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Account Deleted Success Banner */}
+        <AnimatePresence>
+          {deletedParam && (
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              className="mb-4 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 flex items-start gap-3 text-sm font-bold"
+            >
+              <span className="shrink-0 mt-0.5">✅</span>
+              <span>تم حذف حسابك بنجاح. يمكنك البدء من جديد أو الدخول بحساب آخر.</span>
             </motion.div>
           )}
         </AnimatePresence>

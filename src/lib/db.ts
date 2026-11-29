@@ -856,6 +856,20 @@ export async function resetPlacement(userId = 1) {
   db.prepare('DELETE FROM word_progress WHERE user_id = ?').run(userId);
 }
 
+/** Permanently deletes a user account and all associated data. */
+export async function deleteAccount(userId: number): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('placement_results').delete().eq('user_id', userId);
+    await supabase.from('word_progress').delete().eq('user_id', userId);
+    await supabase.from('app_users').delete().eq('id', userId);
+    return;
+  }
+  const db = getDb();
+  db.prepare('DELETE FROM placement_results WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM word_progress WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+}
+
 export interface User {
   id: number;
   name: string;

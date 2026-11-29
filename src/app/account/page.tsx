@@ -20,6 +20,7 @@ import {
   Calendar,
   LogIn,
   AlertCircle,
+  Trash2,
 } from 'lucide-react';
 import LoadingScreen from '@/components/LoadingScreen';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
@@ -76,6 +77,8 @@ function AccountContent() {
   const [resettingPlacement, setResettingPlacement] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [unavailableNotice, setUnavailableNotice] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const loadAccount = async () => {
     try {
@@ -186,6 +189,34 @@ function AccountContent() {
       router.push('/login');
     } catch {
       setLoggingOut(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!window.confirm(
+      '⚠️ تحذير: هذا الإجراء لا يمكن التراجع عنه!\n\nسيتم حذف حسابك وجميع بياناتك نهائياً:\n• كل كلماتك المحفوظة وتقدمك\n• نقاط XP وسلسلة الالتزام\n• إعدادات ومستوى حسابك\n\nهل أنت متأكد تماماً؟'
+    )) return;
+    if (!window.confirm('تأكيد أخير — هل تريد حذف الحساب بشكل نهائي؟')) return;
+
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/account', { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rotateGuest: false }),
+        });
+        window.dispatchEvent(new Event('auth-updated'));
+        router.push('/login?deleted=1');
+      } else {
+        window.alert('حدث خطأ أثناء الحذف: ' + (json.error || 'خطأ غير معروف'));
+        setDeletingAccount(false);
+      }
+    } catch {
+      window.alert('تعذر الاتصال بالخادم. حاول مجدداً.');
+      setDeletingAccount(false);
     }
   };
 
@@ -616,6 +647,44 @@ function AccountContent() {
               </div>
             </SpotlightCard>
           </motion.div>
+
+          {/* ═══════════ DELETE ACCOUNT ═══════════ */}
+          {isAuthenticated && (
+            <motion.div variants={staggerItem} className="md:col-span-2">
+              <SpotlightCard
+                spotlightColor="rgba(239, 68, 68, 0.08)"
+                borderGlowColor="rgba(239, 68, 68, 0.3)"
+                tiltIntensity={2}
+                className="rounded-3xl p-5 bg-white/90 dark:bg-slate-900/85 border border-red-200/60 dark:border-red-900/50 shadow-xs"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-11 h-11 rounded-2xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                      <Trash2 size={20} />
+                    </div>
+                    <div>
+                      <h3 className="font-black text-base text-red-700 dark:text-red-400">
+                        حذف الحساب نهائياً
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        سيتم مسح جميع بياناتك بشكل دائم — الكلمات والنقاط والمستوى. هذا الإجراء لا يمكن التراجع عنه.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    disabled={deletingAccount}
+                    className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-black text-xs sm:text-sm transition-all cursor-pointer disabled:opacity-50 shadow-md shadow-red-600/20"
+                  >
+                    <Trash2 size={15} />
+                    <span>{deletingAccount ? 'جاري الحذف...' : 'حذف حسابي'}</span>
+                  </button>
+                </div>
+              </SpotlightCard>
+            </motion.div>
+          )}
         </motion.div>
       </main>
     </InteractivePageShell>

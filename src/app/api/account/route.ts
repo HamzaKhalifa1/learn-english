@@ -11,6 +11,7 @@ import {
   getAccountExportData,
   getStats,
   updateUserDisplayName,
+  deleteAccount,
 } from '@/lib/db';
 import { getCurrentSessionInfo } from '@/lib/session';
 
@@ -61,6 +62,32 @@ export async function GET(req: Request) {
         },
       }
     );
+  } catch (e) {
+    return NextResponse.json(
+      { success: false, error: String(e) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE() {
+  try {
+    const session = await getCurrentSessionInfo();
+
+    // Only authenticated (non-guest) users can permanently delete their account
+    if (session.isGuest) {
+      return NextResponse.json(
+        { success: false, error: 'لا يمكن حذف حساب ضيف.' },
+        { status: 403 }
+      );
+    }
+
+    await deleteAccount(session.user.id);
+
+    // Clear the auth cookie so the browser is immediately logged out
+    const response = NextResponse.json({ success: true });
+    response.cookies.delete(AUTH_COOKIE_NAME);
+    return response;
   } catch (e) {
     return NextResponse.json(
       { success: false, error: String(e) },
