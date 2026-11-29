@@ -859,15 +859,38 @@ export async function resetPlacement(userId = 1) {
 /** Permanently deletes a user account and all associated data. */
 export async function deleteAccount(userId: number): Promise<void> {
   if (isSupabaseConfigured && supabase) {
-    await supabase.from('placement_results').delete().eq('user_id', userId);
-    await supabase.from('word_progress').delete().eq('user_id', userId);
-    await supabase.from('app_users').delete().eq('id', userId);
+    const childTables = [
+      'placement_results',
+      'word_progress',
+      'daily_activity',
+      'story_progress',
+      'roleplay_sessions',
+    ] as const;
+
+    for (const table of childTables) {
+      const { error } = await supabase.from(table).delete().eq('user_id', userId);
+      if (error) {
+        throw new Error(`Failed deleting user records from ${table}: ${error.message}`);
+      }
+    }
+
+    const { error: userError } = await supabase.from('app_users').delete().eq('id', userId);
+    if (userError) {
+      throw new Error(`Failed deleting user account: ${userError.message}`);
+    }
     return;
   }
+
   const db = getDb();
-  db.prepare('DELETE FROM placement_results WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM word_progress WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM placement_results WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM word_progress WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM daily_activity WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM story_progress WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM roleplay_sessions WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  });
+  tx();
 }
 
 export interface User {

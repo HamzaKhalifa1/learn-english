@@ -1,6 +1,8 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import {
   AUTH_COOKIE_NAME,
+  GUEST_COOKIE_NAME,
   createAuthSessionToken,
   getAuthCookieOptions,
   getRequestOrigin,
@@ -75,7 +77,7 @@ export async function DELETE() {
     const session = await getCurrentSessionInfo();
 
     // Only authenticated (non-guest) users can permanently delete their account
-    if (session.isGuest) {
+    if (session.isGuest || !session.isAuthenticated) {
       return NextResponse.json(
         { success: false, error: 'لا يمكن حذف حساب ضيف.' },
         { status: 403 }
@@ -84,9 +86,20 @@ export async function DELETE() {
 
     await deleteAccount(session.user.id);
 
-    // Clear the auth cookie so the browser is immediately logged out
-    const response = NextResponse.json({ success: true });
+    // Clear auth cookies and rotate guest token atomically so no stale session remains
+    const freshGuestToken = `gst_${crypto.randomUUID().replace(/-/g, '')}`;
+    const response = NextResponse.json(
+      { success: true },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
     response.cookies.delete(AUTH_COOKIE_NAME);
+    response.cookies.delete('learn_guest_chosen');
+    response.cookies.set(GUEST_COOKIE_NAME, freshGuestToken, {
+      maxAge: 60 * 60 * 24 * 365,
+      path: '/',
+      sameSite: 'lax',
+      httpOnly: false,
+    });
     return response;
   } catch (e) {
     return NextResponse.json(

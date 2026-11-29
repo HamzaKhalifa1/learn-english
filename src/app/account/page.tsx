@@ -21,9 +21,11 @@ import {
   LogIn,
   AlertCircle,
   Trash2,
+  X,
 } from 'lucide-react';
 import LoadingScreen from '@/components/LoadingScreen';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
+import { supabase } from '@/lib/supabase';
 import {
   InteractivePageShell,
   Hero3DCard,
@@ -79,6 +81,7 @@ function AccountContent() {
   const [unavailableNotice, setUnavailableNotice] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadAccount = async () => {
     try {
@@ -193,29 +196,24 @@ function AccountContent() {
   };
 
   const handleDeleteAccount = async () => {
-    if (!window.confirm(
-      '⚠️ تحذير: هذا الإجراء لا يمكن التراجع عنه!\n\nسيتم حذف حسابك وجميع بياناتك نهائياً:\n• كل كلماتك المحفوظة وتقدمك\n• نقاط XP وسلسلة الالتزام\n• إعدادات ومستوى حسابك\n\nهل أنت متأكد تماماً؟'
-    )) return;
-    if (!window.confirm('تأكيد أخير — هل تريد حذف الحساب بشكل نهائي؟')) return;
-
+    if (deletingAccount) return;
     setDeletingAccount(true);
+    setDeleteError(null);
+
     try {
       const res = await fetch('/api/account', { method: 'DELETE' });
       const json = await res.json();
-      if (json.success) {
-        await fetch('/api/auth/logout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rotateGuest: false }),
-        });
+      if (res.ok && json?.success) {
+        await supabase?.auth.signOut().catch(() => {});
+        setShowDeleteConfirm(false);
         window.dispatchEvent(new Event('auth-updated'));
-        router.push('/login?deleted=1');
+        router.replace('/login?deleted=1');
       } else {
-        window.alert('حدث خطأ أثناء الحذف: ' + (json.error || 'خطأ غير معروف'));
+        setDeleteError(json?.error || 'حدث خطأ أثناء حذف الحساب. حاول مجدداً.');
         setDeletingAccount(false);
       }
     } catch {
-      window.alert('تعذر الاتصال بالخادم. حاول مجدداً.');
+      setDeleteError('تعذر الاتصال بالخادم. تأكد من اتصالك بالإنترنت وحاول مجدداً.');
       setDeletingAccount(false);
     }
   };
@@ -627,11 +625,11 @@ function AccountContent() {
 
                 <div className="flex items-center gap-2.5 shrink-0">
                   <Link
-                    href="/login"
+                    href={isGuest ? '/login' : '/login?switch=1'}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm transition-colors"
                   >
                     <LogIn size={15} />
-                    <span>بوابة الدخول</span>
+                    <span>{isGuest ? 'بوابة الدخول' : 'تبديل الحساب'}</span>
                   </Link>
 
                   <button
@@ -674,7 +672,10 @@ function AccountContent() {
 
                   <button
                     type="button"
-                    onClick={handleDeleteAccount}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setShowDeleteConfirm(true);
+                    }}
                     disabled={deletingAccount}
                     className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-black text-xs sm:text-sm transition-all cursor-pointer disabled:opacity-50 shadow-md shadow-red-600/20"
                   >
@@ -686,6 +687,78 @@ function AccountContent() {
             </motion.div>
           )}
         </motion.div>
+
+        {/* Delete Account Confirmation Modal */}
+        <AnimatePresence>
+          {showDeleteConfirm && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-slate-900/65 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            >
+              <motion.div
+                initial={{ scale: 0.92, opacity: 0, y: 12 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.92, opacity: 0, y: 12 }}
+                className="relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 p-6 shadow-2xl text-right"
+              >
+                <button
+                  type="button"
+                  onClick={() => !deletingAccount && setShowDeleteConfirm(false)}
+                  disabled={deletingAccount}
+                  aria-label="إغلاق"
+                  className="absolute top-4 left-4 p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <X size={18} />
+                </button>
+
+                <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 flex items-center justify-center">
+                  <Trash2 size={26} />
+                </div>
+
+                <h3 className="text-xl font-black text-slate-900 dark:text-white text-center mb-2">
+                  تأكيد حذف الحساب نهائياً
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed text-center mb-4">
+                  هذا الإجراء <span className="font-black text-red-600 dark:text-red-400">لا يمكن التراجع عنه</span>. سيتم مسح جميع بياناتك بشكل دائم:
+                </p>
+
+                <ul className="space-y-1.5 mb-5 p-3.5 rounded-2xl bg-red-50/70 dark:bg-red-950/30 border border-red-200/70 dark:border-red-900/40 text-xs text-slate-700 dark:text-slate-300 font-bold">
+                  <li>• جميع الكلمات المحفوظة وتقدم المراجعة</li>
+                  <li>• نقاط XP وسلسلة الالتزام اليومية</li>
+                  <li>• نتائج تحديد المستوى وسجل التمارين</li>
+                </ul>
+
+                {deleteError && (
+                  <div className="mb-4 p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>{deleteError}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-col-reverse sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(false)}
+                    disabled={deletingAccount}
+                    className="flex-1 py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    إلغاء والاحتفاظ بالحساب
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    disabled={deletingAccount}
+                    className="flex-1 py-3 px-4 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-black text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-50 shadow-lg shadow-red-600/25"
+                  >
+                    {deletingAccount ? 'جاري الحذف النهائي...' : 'نعم، احذف حسابي نهائياً'}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
     </InteractivePageShell>
   );

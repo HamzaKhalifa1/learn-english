@@ -31,16 +31,34 @@ export default function OnboardingScreen({ className = '' }: OnboardingScreenPro
   // If the user is already authenticated (just signed in with Google), skip the
   // welcome screen and jump straight to the placement test.
   useEffect(() => {
+    let active = true;
+    let fallbackTimer: number | undefined;
+
     fetch('/api/auth/status', { cache: 'no-store' })
       .then((r) => r.json())
       .then((res) => {
+        if (!active) return;
         if (res?.success && res.data?.isAuthenticated && !res.data?.isGuest) {
           router.replace('/placement-test');
+          fallbackTimer = window.setTimeout(() => {
+            if (window.location.pathname === '/') {
+              window.location.replace('/placement-test');
+            }
+          }, 400);
         } else {
           setCheckingAuth(false);
         }
       })
-      .catch(() => setCheckingAuth(false));
+      .catch(() => {
+        if (active) setCheckingAuth(false);
+      });
+
+    return () => {
+      active = false;
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer);
+      }
+    };
   }, [router]);
 
   if (checkingAuth) {

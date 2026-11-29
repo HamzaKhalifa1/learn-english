@@ -116,20 +116,49 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    let redirectTimer: number | undefined;
+
     const loadDashboard = () => {
       Promise.all([
         fetch('/api/stats', { cache: 'no-store' }).then((r) => r.json()),
         fetch('/api/user', { cache: 'no-store' }).then((r) => r.json()),
-      ]).then(([s, u]) => {
-        setStats(s.data);
-        setUser(u.data);
-        setLoading(false);
-      });
+      ])
+        .then(([s, u]) => {
+          if (!active) return;
+
+          const isGoogleUser = Boolean(
+            u?.auth?.isAuthenticated && !u?.auth?.isGuest
+          );
+          if (isGoogleUser && u?.data && !u.data.placement_completed) {
+            router.replace('/placement-test');
+            redirectTimer = window.setTimeout(() => {
+              if (window.location.pathname === '/') {
+                window.location.replace('/placement-test');
+              }
+            }, 400);
+            return;
+          }
+
+          setStats(s.data);
+          setUser(u.data);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (active) setLoading(false);
+        });
     };
+
     loadDashboard();
     window.addEventListener('auth-updated', loadDashboard);
-    return () => window.removeEventListener('auth-updated', loadDashboard);
-  }, []);
+    return () => {
+      active = false;
+      if (redirectTimer !== undefined) {
+        window.clearTimeout(redirectTimer);
+      }
+      window.removeEventListener('auth-updated', loadDashboard);
+    };
+  }, [router]);
 
   const handleRetakePlacement = async () => {
     const confirmed = window.confirm(

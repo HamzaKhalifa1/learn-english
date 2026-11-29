@@ -102,6 +102,7 @@ function LoginContent() {
       status?.isAuthenticated &&
       !switchParam &&
       !errorParam &&
+      !deletedParam &&
       triggerParam !== 'supabase-google'
   );
 
