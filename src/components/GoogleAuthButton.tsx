@@ -130,7 +130,10 @@ export default function GoogleAuthButton({
       {redirecting ? (
         <Loader2 size={size === 'sm' ? 16 : 20} className="animate-spin" />
       ) : (
-        <div className={variant === 'gradient' ? 'bg-white rounded-full p-1 shadow-xs' : ''}>
+        <div
+          data-keep-light={variant === 'gradient' ? 'true' : undefined}
+          className={variant === 'gradient' ? 'bg-white rounded-full p-1 shadow-xs' : ''}
+        >
           <GoogleLogo size={size === 'sm' ? 16 : 20} />
         </div>
       )}

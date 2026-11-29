@@ -182,7 +182,7 @@ function AccountMenu({ compact = false }: { compact?: boolean }) {
               onClick={() => setOpen(false)}
               className="flex items-center gap-2.5 w-full px-3 py-2.5 mb-1 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-black shadow-sm hover:opacity-95 transition-opacity"
             >
-              <div className="bg-white rounded-full p-0.5">
+              <div data-keep-light="true" className="bg-white rounded-full p-0.5">
                 <GoogleLogo size={14} />
               </div>
               <span>ربط أو الدخول بـ Google</span>

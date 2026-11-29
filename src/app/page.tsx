@@ -452,7 +452,7 @@ export default function Home() {
                 href="/account"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-black shadow-xs hover:opacity-95 transition-opacity"
               >
-                <span className="bg-white rounded-full p-0.5">
+                <span data-keep-light="true" className="bg-white rounded-full p-0.5">
                   <GoogleLogo size={12} />
                 </span>
                 <span>ربط بحساب Google</span>
