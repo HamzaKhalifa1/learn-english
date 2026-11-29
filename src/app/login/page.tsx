@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import LoadingScreen from '@/components/LoadingScreen';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
+import LegalFooter from '@/components/LegalFooter';
 import {
   InteractivePageShell,
   Hero3DCard,
@@ -413,6 +414,8 @@ function LoginContent() {
             );
           })}
         </motion.div>
+
+        <LegalFooter className="mt-8 pb-4" />
       </main>
     </InteractivePageShell>
   );

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import OnboardingScreen from '@/components/OnboardingScreen';
 import LoadingScreen from '@/components/LoadingScreen';
+import LegalFooter from '@/components/LegalFooter';
 import { GoogleLogo } from '@/components/GoogleAuthButton';
 import {
   InteractivePageShell,
@@ -847,6 +848,13 @@ export default function Home() {
             ))}
           </motion.div>
         </motion.div>
+
+        <footer className="mt-10 pt-5 border-t border-slate-200/60 dark:border-slate-800/70 flex flex-col items-center gap-1.5 pb-6">
+          <LegalFooter compact />
+          <p className="text-[10px] text-slate-400/80 dark:text-slate-500 font-medium">
+            تعلّم الإنجليزية · Learn English
+          </p>
+        </footer>
       </main>
     </InteractivePageShell>
   );

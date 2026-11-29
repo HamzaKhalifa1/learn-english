@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
 import GoogleAuthButton from '@/components/GoogleAuthButton';
+import LegalFooter from '@/components/LegalFooter';
 
 interface OnboardingScreenProps {
   className?: string;
@@ -592,6 +593,8 @@ export default function OnboardingScreen({ className = '' }: OnboardingScreenPro
         <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 tracking-wider">
           خطوة {step} من 3
         </span>
+
+        <LegalFooter compact className="pt-1" />
       </footer>
     </div>
   );

@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
+import LegalFooter from '@/components/LegalFooter';
 
 const LEARNING_TIPS = [
   '💡 حفظ 800 كلمة شائعة يمكّنك من فهم أكثر من 75% من المحادثات اليومية.',
@@ -155,11 +156,12 @@ export default function LoadingScreen({
   }
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-[#f8fafc] dark:bg-[#0b0f19] page-ambient relative overflow-hidden select-none">
+    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#f8fafc] dark:bg-[#0b0f19] page-ambient relative overflow-hidden select-none">
       {/* Decorative ambient background orbs */}
       <div className="absolute top-1/4 right-1/4 w-72 h-72 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 left-1/4 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
       {content}
+      <LegalFooter compact className="relative z-10 mt-6" />
     </div>
   );
 }
