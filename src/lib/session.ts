@@ -1,15 +1,19 @@
 import { cookies } from 'next/headers';
-import { getDb, User } from './db';
+import { getDb, getUser, findOrCreateGoogleUser, User } from './db';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { AUTH_COOKIE_NAME, GUEST_COOKIE_NAME, AuthSessionPayload, getAuthSession, getGoogleSessionToken } from './auth';
 
-export const GUEST_COOKIE_NAME = 'learn_guest_session';
+export { AUTH_COOKIE_NAME, GUEST_COOKIE_NAME };
 
-/**
- * Retrieves or lazily creates a unique Guest User for the current visitor.
- * Reads the 'learn_guest_session' cookie. Supports both Supabase (cloud)
- * and SQLite (local fallback).
- */
-export async function getOrCreateGuestUser(): Promise<User> {
+export interface SessionContext {
+  user: User;
+  isGuest: boolean;
+  isAuthenticated: boolean;
+  authSession: AuthSessionPayload | null;
+}
+
+/** Looks up or lazily creates the visitor's Guest account from the guest cookie. */
+export async function getOrCreateGuestOnlyUser(): Promise<User> {
   let token: string | undefined;
 
   try {
@@ -32,7 +36,7 @@ export async function getOrCreateGuestUser(): Promise<User> {
         return existing as User;
       }
 
-      // Create new user in Supabase
+      // Create new guest user in Supabase
       const { data: created } = await supabase
         .from('app_users')
         .insert({
@@ -71,6 +75,7 @@ export async function getOrCreateGuestUser(): Promise<User> {
       xp: 0,
       streak: 0,
       placement_completed: 0,
+      auth_provider: 'guest',
       created_at: new Date().toISOString(),
     }) as User;
   }
@@ -86,8 +91,8 @@ export async function getOrCreateGuestUser(): Promise<User> {
     try {
       const res = db
         .prepare(
-          `INSERT INTO users (name, level, xp, streak, placement_completed, session_token)
-           VALUES ('متعلم', 'A1', 0, 0, 0, ?)`
+          `INSERT INTO users (name, level, xp, streak, placement_completed, session_token, auth_provider)
+           VALUES ('متعلم', 'A1', 0, 0, 0, ?, 'guest')`
         )
         .run(token);
       return db
@@ -104,16 +109,106 @@ export async function getOrCreateGuestUser(): Promise<User> {
   const user1 = db.prepare('SELECT * FROM users WHERE id = 1').get() as User | undefined;
   if (user1) return user1;
 
-  const res = db
-    .prepare(
-      `INSERT INTO users (id, name, level, xp, streak, placement_completed)
-       VALUES (1, 'متعلم', 'A1', 0, 0, 0)`
-    )
-    .run();
+  db.prepare(
+    `INSERT INTO users (id, name, level, xp, streak, placement_completed, auth_provider)
+     VALUES (1, 'متعلم', 'A1', 0, 0, 0, 'guest')`
+  ).run();
   return db.prepare('SELECT * FROM users WHERE id = 1').get() as User;
 }
 
-export async function getGuestUserId(): Promise<number> {
-  const user = await getOrCreateGuestUser();
+/** Reads only the unlinked guest user ID matching the current guest cookie, if any. */
+export async function getGuestCookieUserId(): Promise<number | null> {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(GUEST_COOKIE_NAME)?.value;
+    if (!token || token.startsWith('google:')) return null;
+
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from('app_users')
+        .select('id, session_token')
+        .eq('session_token', token)
+        .maybeSingle();
+      return data?.id ?? null;
+    }
+
+    const row = getDb()
+      .prepare('SELECT id FROM users WHERE session_token = ?')
+      .get(token) as { id: number } | undefined;
+    return row?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves the active session: authenticated Google account first, else Guest account. */
+export async function getCurrentSessionInfo(): Promise<SessionContext> {
+  const authSession = await getAuthSession();
+
+  if (authSession) {
+    let user = await getUser(authSession.userId);
+
+    if (!user && isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from('app_users')
+        .select('*')
+        .eq('session_token', getGoogleSessionToken(authSession.email))
+        .maybeSingle();
+      if (data) user = data as User;
+    }
+
+    if (!user) {
+      user = await findOrCreateGoogleUser({
+        email: authSession.email,
+        name: authSession.name,
+        avatarUrl: authSession.avatarUrl,
+        googleId: authSession.googleId,
+        mode: 'fresh',
+      });
+    }
+
+    const enrichedUser: User = {
+      ...user,
+      email: user.email || authSession.email,
+      avatar_url: user.avatar_url || authSession.avatarUrl || null,
+      google_id: user.google_id || authSession.googleId,
+      auth_provider: 'google',
+    };
+
+    return {
+      user: enrichedUser,
+      isGuest: false,
+      isAuthenticated: true,
+      authSession,
+    };
+  }
+
+  const guestUser = await getOrCreateGuestOnlyUser();
+  return {
+    user: {
+      ...guestUser,
+      auth_provider: guestUser.session_token?.startsWith('google:') ? 'google' : (guestUser.auth_provider || 'guest'),
+    },
+    isGuest: !guestUser.session_token?.startsWith('google:') && guestUser.auth_provider !== 'google',
+    isAuthenticated: Boolean(guestUser.session_token?.startsWith('google:') || guestUser.auth_provider === 'google'),
+    authSession: null,
+  };
+}
+
+/**
+ * Retrieves the active user (Google authenticated user if signed in, otherwise Guest User).
+ * Maintains full backward compatibility across API routes.
+ */
+export async function getOrCreateGuestUser(): Promise<User> {
+  const { user } = await getCurrentSessionInfo();
+  return user;
+}
+
+export async function getCurrentUserId(): Promise<number> {
+  const { user } = await getCurrentSessionInfo();
   return user.id;
+}
+
+export async function getGuestUserId(): Promise<number> {
+  return getCurrentUserId();
 }

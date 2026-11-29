@@ -5,20 +5,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import {
   Sparkles,
-  ChevronLeft,
   ChevronRight,
-  ArrowRight,
   Zap,
-  Flame,
-  Bot,
-  Star,
-  BookOpen,
-  Award,
-  CheckCircle2,
   Clock,
   Compass,
+  LogIn,
+  User as UserIcon,
 } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
+import GoogleAuthButton from '@/components/GoogleAuthButton';
 
 interface OnboardingScreenProps {
   className?: string;
@@ -183,13 +178,20 @@ export default function OnboardingScreen({ className = '' }: OnboardingScreenPro
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50/90 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 border border-indigo-200/70 dark:border-indigo-800/60 px-3 py-1.5 rounded-xl transition-colors"
+          >
+            <LogIn size={14} />
+            <span>تسجيل الدخول</span>
+          </Link>
           {step < 3 && (
             <button
               onClick={() => goToStep(3)}
               className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 px-3 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
             >
-              تخطي إلى الاختبار
+              تخطي للاختبار
             </button>
           )}
           <ThemeToggle />
@@ -255,22 +257,36 @@ export default function OnboardingScreen({ className = '' }: OnboardingScreenPro
                 رحلتك لإتقان الإنجليزية تبدأ الآن
               </motion.p>
 
-              {/* Big Pulsing Button with Shimmer: "ابدأ الآن →" */}
+              {/* Dual Auth / Guest Entry Options */}
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.35, duration: 0.5 }}
-                className="relative group mb-14"
+                className="w-full max-w-md flex flex-col gap-3 mb-12"
               >
-                {/* Glow ring under the button */}
-                <div className="absolute -inset-1 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 opacity-60 blur-lg group-hover:opacity-100 transition duration-300 animate-pulse-soft" />
+                <div className="relative group">
+                  <div className="absolute -inset-1 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 opacity-50 blur-lg group-hover:opacity-90 transition duration-300 animate-pulse-soft" />
+                  <GoogleAuthButton
+                    mode="login"
+                    next="/"
+                    variant="gradient"
+                    size="lg"
+                    label="المتابعة بحساب Google / Gmail"
+                    className="relative w-full"
+                  />
+                </div>
 
                 <button
                   onClick={handleNext}
-                  className="relative flex items-center justify-center gap-3 px-8 sm:px-12 py-4 sm:py-5 rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 text-white font-black text-lg sm:text-xl shadow-xl shadow-indigo-500/30 hover:shadow-indigo-500/50 hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer btn-shimmer"
+                  className="w-full flex items-center justify-center gap-2.5 px-6 py-3.5 sm:py-4 rounded-2xl bg-white/90 dark:bg-slate-900/90 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 font-black text-base shadow-md hover:scale-[1.015] active:scale-[0.98] transition-all cursor-pointer"
                 >
-                  <span>ابدأ الآن →</span>
+                  <UserIcon size={18} className="text-indigo-500" />
+                  <span>الدخول كضيف (ابدأ الآن ←)</span>
                 </button>
+
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  حساب Gmail يحفظ تقدمك ويتيح لك التحكم به من أي جهاز، ويمكنك دائماً ربط حساب الضيف لاحقاً.
+                </p>
               </motion.div>
 
               {/* 3 Small Floating Feature Pills at Bottom */}
@@ -525,14 +541,17 @@ export default function OnboardingScreen({ className = '' }: OnboardingScreenPro
                   </Link>
                 </motion.div>
 
-                {/* Small Reassurance Text: "لا تقلق، يمكنك إعادته لاحقاً" */}
+                {/* Small Reassurance Text + Existing Account Link */}
                 <motion.p
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.5 }}
                   className="text-xs text-slate-400 dark:text-slate-500 font-medium"
                 >
-                  لا تقلق، يمكنك إعادته لاحقاً
+                  لا تقلق، يمكنك إعادته لاحقاً ·{' '}
+                  <Link href="/login" className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline">
+                    لديك حساب Gmail؟ سجل دخولك
+                  </Link>
                 </motion.p>
               </div>
 

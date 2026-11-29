@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS public.app_users (
     last_activity_date TEXT,
     placement_completed INTEGER NOT NULL DEFAULT 0,
     session_token TEXT UNIQUE,
+    email TEXT UNIQUE,
+    google_id TEXT UNIQUE,
+    avatar_url TEXT,
+    auth_provider TEXT NOT NULL DEFAULT 'guest',
     created_at TIMESTAMPTZ DEFAULT now()
 );
 

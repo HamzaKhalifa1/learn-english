@@ -16,9 +16,12 @@ import {
   MessageSquare,
   Sparkles,
   CheckCircle2,
+  Cloud,
+  X,
 } from 'lucide-react';
 import OnboardingScreen from '@/components/OnboardingScreen';
 import LoadingScreen from '@/components/LoadingScreen';
+import { GoogleLogo } from '@/components/GoogleAuthButton';
 import {
   InteractivePageShell,
   SpotlightCard,
@@ -46,6 +49,9 @@ interface User {
   xp: number;
   streak: number;
   placement_completed: number;
+  email?: string | null;
+  avatar_url?: string | null;
+  auth_provider?: string | null;
 }
 
 const MOTIVATIONAL_PHRASES = [
@@ -87,6 +93,8 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [retakingTest, setRetakingTest] = useState(false);
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(true);
+  const [linkedBanner, setLinkedBanner] = useState(false);
 
   const [greeting, setGreeting] = useState({ text: 'أهلاً', emoji: '👋' });
   const [motivation, setMotivation] = useState('');
@@ -94,17 +102,32 @@ export default function Home() {
   useEffect(() => {
     setGreeting(getGreeting());
     setMotivation(getDailyMotivation());
+    try {
+      const dismissed = sessionStorage.getItem('dismiss-guest-sync-banner') === '1';
+      setGuestBannerDismissed(dismissed);
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('linked') === '1') {
+        setLinkedBanner(true);
+      }
+    } catch {
+      setGuestBannerDismissed(false);
+    }
   }, []);
 
   useEffect(() => {
-    Promise.all([
-      fetch('/api/stats', { cache: 'no-store' }).then((r) => r.json()),
-      fetch('/api/user', { cache: 'no-store' }).then((r) => r.json()),
-    ]).then(([s, u]) => {
-      setStats(s.data);
-      setUser(u.data);
-      setLoading(false);
-    });
+    const loadDashboard = () => {
+      Promise.all([
+        fetch('/api/stats', { cache: 'no-store' }).then((r) => r.json()),
+        fetch('/api/user', { cache: 'no-store' }).then((r) => r.json()),
+      ]).then(([s, u]) => {
+        setStats(s.data);
+        setUser(u.data);
+        setLoading(false);
+      });
+    };
+    loadDashboard();
+    window.addEventListener('auth-updated', loadDashboard);
+    return () => window.removeEventListener('auth-updated', loadDashboard);
   }, []);
 
   const handleRetakePlacement = async () => {
@@ -320,7 +343,9 @@ export default function Home() {
             </motion.span>
             <div>
               <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-800 dark:text-white tracking-tight">
-                {greeting.text}!
+                {user?.name && user.name !== 'متعلم'
+                  ? `${greeting.text} يا ${user.name.split(' ')[0]}!`
+                  : `${greeting.text}!`}
               </h1>
               <motion.p
                 initial={{ opacity: 0, y: 4 }}
@@ -382,6 +407,72 @@ export default function Home() {
             </motion.button>
           </motion.div>
         </div>
+
+        {/* ═══════════ ACCOUNT LINKED / GUEST SYNC BANNER ═══════════ */}
+        <AnimatePresence>
+          {linkedBanner && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="mb-4 p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />
+                <span>تم ربط حسابك بـ Google بنجاح! يمكنك الآن متابعة تقدمك من أي جهاز.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkedBanner(false)}
+                className="p-1 rounded-lg hover:bg-emerald-200/50 dark:hover:bg-emerald-900/60 cursor-pointer"
+                aria-label="إغلاق"
+              >
+                <X size={15} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {user && user.auth_provider !== 'google' && !guestBannerDismissed && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-5 rounded-2xl p-3 sm:px-4 bg-white/90 dark:bg-slate-900/80 border border-indigo-200/70 dark:border-indigo-800/50 shadow-xs flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <Cloud size={16} />
+              </div>
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300 truncate">
+                أنت تستخدم حساب <span className="text-amber-600 dark:text-amber-400">ضيف</span> — اربطه بـ Gmail للوصول من أي مكان
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Link
+                href="/account"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-black shadow-xs hover:opacity-95 transition-opacity"
+              >
+                <span className="bg-white rounded-full p-0.5">
+                  <GoogleLogo size={12} />
+                </span>
+                <span>ربط بحساب Google</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setGuestBannerDismissed(true);
+                  try {
+                    sessionStorage.setItem('dismiss-guest-sync-banner', '1');
+                  } catch {}
+                }}
+                aria-label="إخفاء التذكير"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </motion.div>
+        )}
 
         {/* ═══════════ HERO LEARNING CARD ═══════════ */}
         {stats && (

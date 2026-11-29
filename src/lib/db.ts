@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { getGoogleSessionToken } from './auth';
 
 const DB_PATH = path.join(process.cwd(), 'data', 'learn-eng.db');
 
@@ -33,6 +34,10 @@ function initializeSchema() {
       last_activity_date TEXT,
       placement_completed INTEGER NOT NULL DEFAULT 0,
       session_token TEXT UNIQUE,
+      email TEXT UNIQUE,
+      google_id TEXT UNIQUE,
+      avatar_url TEXT,
+      auth_provider TEXT NOT NULL DEFAULT 'guest',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -112,12 +117,22 @@ function initializeSchema() {
     );
   `);
 
-  try {
-    database.exec(`ALTER TABLE users ADD COLUMN session_token TEXT`);
-  } catch {}
-  try {
-    database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_session_token ON users(session_token)`);
-  } catch {}
+  const alterStatements = [
+    `ALTER TABLE users ADD COLUMN session_token TEXT`,
+    `ALTER TABLE users ADD COLUMN email TEXT`,
+    `ALTER TABLE users ADD COLUMN google_id TEXT`,
+    `ALTER TABLE users ADD COLUMN avatar_url TEXT`,
+    `ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'guest'`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_session_token ON users(session_token)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id)`,
+  ];
+
+  for (const stmt of alterStatements) {
+    try {
+      database.exec(stmt);
+    } catch {}
+  }
 }
 
 // ============ Roleplay ============
@@ -850,7 +865,455 @@ export interface User {
   last_activity_date: string | null;
   placement_completed: number;
   session_token?: string | null;
+  email?: string | null;
+  google_id?: string | null;
+  avatar_url?: string | null;
+  auth_provider?: string | null;
   created_at: string;
+}
+
+let supabaseExtColsCache: { supported: boolean; expiresAt: number } | null = null;
+
+/** Checks whether the extended Google auth columns exist on Supabase app_users. */
+export async function hasSupabaseExtendedAuthColumns(): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  if (supabaseExtColsCache && Date.now() < supabaseExtColsCache.expiresAt) {
+    return supabaseExtColsCache.supported;
+  }
+
+  try {
+    const { error } = await supabase
+      .from('app_users')
+      .select('email, google_id, avatar_url, auth_provider')
+      .limit(1);
+    const supported = !error;
+    supabaseExtColsCache = {
+      supported,
+      expiresAt: Date.now() + 60_000,
+    };
+    return supported;
+  } catch {
+    return false;
+  }
+}
+
+export async function updateUserDisplayName(userId: number, name: string): Promise<User | undefined> {
+  const cleanName = name.trim().slice(0, 50);
+  if (!cleanName) return getUser(userId);
+
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('app_users').update({ name: cleanName }).eq('id', userId);
+    return getUser(userId);
+  }
+
+  getDb().prepare('UPDATE users SET name = ? WHERE id = ?').run(cleanName, userId);
+  return getUser(userId);
+}
+
+/** Merges progress from a guest account into a target authenticated user account. */
+export async function mergeUserProgress(fromUserId: number, toUserId: number): Promise<void> {
+  if (!fromUserId || !toUserId || fromUserId === toUserId) return;
+
+  const fromUser = await getUser(fromUserId);
+  const toUser = await getUser(toUserId);
+  if (!fromUser || !toUser) return;
+
+  const LEVEL_ORDER = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  const fromIdx = LEVEL_ORDER.indexOf((fromUser.level || 'A1').toUpperCase());
+  const toIdx = LEVEL_ORDER.indexOf((toUser.level || 'A1').toUpperCase());
+  const bestLevel =
+    fromUser.placement_completed && fromIdx > toIdx
+      ? fromUser.level
+      : toUser.placement_completed
+        ? toUser.level
+        : fromUser.placement_completed
+          ? fromUser.level
+          : toUser.level;
+
+  const mergedPlacement = Math.max(
+    fromUser.placement_completed || 0,
+    toUser.placement_completed || 0
+  );
+  const mergedXp = (toUser.xp || 0) + (fromUser.xp || 0);
+  const mergedStreak = Math.max(toUser.streak || 0, fromUser.streak || 0);
+  const lastActivity =
+    [toUser.last_activity_date, fromUser.last_activity_date]
+      .filter(Boolean)
+      .sort()
+      .pop() || null;
+
+  if (isSupabaseConfigured && supabase) {
+    await supabase
+      .from('app_users')
+      .update({
+        level: bestLevel,
+        placement_completed: mergedPlacement,
+        xp: mergedXp,
+        streak: mergedStreak,
+        last_activity_date: lastActivity,
+      })
+      .eq('id', toUserId);
+
+    const [fromWords, toWords] = await Promise.all([
+      getAllWordProgress(fromUserId),
+      getAllWordProgress(toUserId),
+    ]);
+
+    const existingMap = new Map(toWords.map((w) => [w.word_id, w]));
+    const wordsToUpsert = fromWords
+      .filter((fw) => {
+        const tw = existingMap.get(fw.word_id);
+        return !tw || fw.stage > tw.stage || fw.is_mastered > tw.is_mastered;
+      })
+      .map((fw) => ({
+        user_id: toUserId,
+        word_id: fw.word_id,
+        word: fw.word,
+        unit_id: fw.unit_id,
+        level: fw.level,
+        stage: fw.stage,
+        total_attempts: fw.total_attempts,
+        correct_attempts: fw.correct_attempts,
+        pronunciation_score: fw.pronunciation_score,
+        ease_factor: fw.ease_factor,
+        interval_days: fw.interval_days,
+        next_review_date: fw.next_review_date,
+        last_reviewed_date: fw.last_reviewed_date,
+        is_learned: fw.is_learned,
+        is_mastered: fw.is_mastered,
+        updated_at: new Date().toISOString(),
+      }));
+
+    if (wordsToUpsert.length > 0) {
+      const CHUNK = 100;
+      for (let i = 0; i < wordsToUpsert.length; i += CHUNK) {
+        await supabase
+          .from('word_progress')
+          .upsert(wordsToUpsert.slice(i, i + CHUNK), { onConflict: 'user_id,word_id' });
+      }
+    }
+
+    const { data: fromStories } = await supabase
+      .from('story_progress')
+      .select('unit_id, is_completed, score, completed_at')
+      .eq('user_id', fromUserId);
+    if (fromStories && fromStories.length > 0) {
+      await supabase.from('story_progress').upsert(
+        fromStories.map((s: any) => ({ ...s, user_id: toUserId })),
+        { onConflict: 'user_id,unit_id', ignoreDuplicates: true }
+      );
+    }
+
+    const { data: fromRoleplays } = await supabase
+      .from('roleplay_sessions')
+      .select('scenario_id, unit_id, level, turns_count, target_words_used, xp_earned, completed_at')
+      .eq('user_id', fromUserId);
+    if (fromRoleplays && fromRoleplays.length > 0) {
+      await supabase.from('roleplay_sessions').upsert(
+        fromRoleplays.map((r: any) => ({ ...r, user_id: toUserId })),
+        { onConflict: 'user_id,scenario_id', ignoreDuplicates: true }
+      );
+    }
+    return;
+  }
+
+  const db = getDb();
+  const tx = db.transaction(() => {
+    db.prepare(
+      `UPDATE users SET level = ?, placement_completed = ?, xp = ?, streak = ?, last_activity_date = ? WHERE id = ?`
+    ).run(bestLevel, mergedPlacement, mergedXp, mergedStreak, lastActivity, toUserId);
+
+    const fromWords = db
+      .prepare('SELECT * FROM word_progress WHERE user_id = ?')
+      .all(fromUserId) as WordProgress[];
+
+    const upsertWord = db.prepare(`
+      INSERT INTO word_progress (
+        user_id, word_id, word, unit_id, level, stage,
+        total_attempts, correct_attempts, pronunciation_score,
+        ease_factor, interval_days, next_review_date, last_reviewed_date,
+        is_learned, is_mastered, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(user_id, word_id) DO UPDATE SET
+        stage = MAX(word_progress.stage, excluded.stage),
+        is_learned = MAX(word_progress.is_learned, excluded.is_learned),
+        is_mastered = MAX(word_progress.is_mastered, excluded.is_mastered),
+        updated_at = datetime('now')
+    `);
+
+    for (const fw of fromWords) {
+      upsertWord.run(
+        toUserId,
+        fw.word_id,
+        fw.word,
+        fw.unit_id,
+        fw.level,
+        fw.stage,
+        fw.total_attempts,
+        fw.correct_attempts,
+        fw.pronunciation_score,
+        fw.ease_factor,
+        fw.interval_days,
+        fw.next_review_date,
+        fw.last_reviewed_date,
+        fw.is_learned,
+        fw.is_mastered
+      );
+    }
+
+    db.prepare(`
+      INSERT OR IGNORE INTO story_progress (user_id, unit_id, is_completed, score, completed_at)
+      SELECT ?, unit_id, is_completed, score, completed_at FROM story_progress WHERE user_id = ?
+    `).run(toUserId, fromUserId);
+
+    db.prepare(`
+      INSERT OR IGNORE INTO roleplay_sessions (user_id, scenario_id, unit_id, level, turns_count, target_words_used, xp_earned, completed_at)
+      SELECT ?, scenario_id, unit_id, level, turns_count, target_words_used, xp_earned, completed_at FROM roleplay_sessions WHERE user_id = ?
+    `).run(toUserId, fromUserId);
+  });
+  tx();
+}
+
+/** Finds or creates a Google-authenticated user, supporting guest-to-Google upgrades and merges. */
+export async function findOrCreateGoogleUser(params: {
+  email: string;
+  name: string;
+  avatarUrl?: string | null;
+  googleId: string;
+  currentGuestUserId?: number | null;
+  mode?: 'login' | 'link' | 'fresh';
+}): Promise<User> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const googleToken = getGoogleSessionToken(normalizedEmail);
+  const cleanName = params.name?.trim() || normalizedEmail.split('@')[0] || 'متعلم';
+  const mode = params.mode || 'login';
+
+  if (isSupabaseConfigured && supabase) {
+    const extCols = await hasSupabaseExtendedAuthColumns();
+
+    let existing: User | null = null;
+    if (extCols && params.googleId) {
+      const { data } = await supabase
+        .from('app_users')
+        .select('*')
+        .eq('google_id', params.googleId)
+        .maybeSingle();
+      if (data) existing = data as User;
+    }
+    if (!existing && extCols) {
+      const { data } = await supabase
+        .from('app_users')
+        .select('*')
+        .eq('email', normalizedEmail)
+        .maybeSingle();
+      if (data) existing = data as User;
+    }
+    if (!existing) {
+      const { data } = await supabase
+        .from('app_users')
+        .select('*')
+        .eq('session_token', googleToken)
+        .maybeSingle();
+      if (data) existing = data as User;
+    }
+
+    if (existing) {
+      const updatePatch: Record<string, any> = {
+        session_token: googleToken,
+      };
+      if (!existing.name || existing.name === 'متعلم') {
+        updatePatch.name = cleanName;
+      }
+      if (extCols) {
+        updatePatch.email = normalizedEmail;
+        updatePatch.google_id = params.googleId;
+        updatePatch.avatar_url = params.avatarUrl || existing.avatar_url || null;
+        updatePatch.auth_provider = 'google';
+      }
+
+      const { data: updated } = await supabase
+        .from('app_users')
+        .update(updatePatch)
+        .eq('id', existing.id)
+        .select()
+        .single();
+
+      if (
+        mode === 'link' &&
+        params.currentGuestUserId &&
+        params.currentGuestUserId !== existing.id
+      ) {
+        await mergeUserProgress(params.currentGuestUserId, existing.id);
+        const refreshed = await getUser(existing.id);
+        if (refreshed) return refreshed;
+      }
+
+      return (updated as User) || existing;
+    }
+
+    // Upgrade current unlinked guest row in place when linking or when empty
+    if (params.currentGuestUserId && mode !== 'fresh') {
+      const guestUser = await getUser(params.currentGuestUserId);
+      const isUnlinkedGuest =
+        guestUser &&
+        !guestUser.session_token?.startsWith('google:') &&
+        guestUser.auth_provider !== 'google';
+      const shouldUpgradeGuest =
+        isUnlinkedGuest &&
+        (mode === 'link' ||
+          (guestUser.xp === 0 && guestUser.placement_completed === 0));
+
+      if (shouldUpgradeGuest && guestUser) {
+        const upgradePatch: Record<string, any> = {
+          session_token: googleToken,
+          name: !guestUser.name || guestUser.name === 'متعلم' ? cleanName : guestUser.name,
+        };
+        if (extCols) {
+          upgradePatch.email = normalizedEmail;
+          upgradePatch.google_id = params.googleId;
+          upgradePatch.avatar_url = params.avatarUrl || null;
+          upgradePatch.auth_provider = 'google';
+        }
+        const { data: upgraded } = await supabase
+          .from('app_users')
+          .update(upgradePatch)
+          .eq('id', guestUser.id)
+          .select()
+          .single();
+        if (upgraded) return upgraded as User;
+      }
+    }
+
+    // Create new Google user row in Supabase
+    const insertPayload: Record<string, any> = {
+      name: cleanName,
+      level: 'A1',
+      xp: 0,
+      streak: 0,
+      placement_completed: 0,
+      session_token: googleToken,
+    };
+    if (extCols) {
+      insertPayload.email = normalizedEmail;
+      insertPayload.google_id = params.googleId;
+      insertPayload.avatar_url = params.avatarUrl || null;
+      insertPayload.auth_provider = 'google';
+    }
+
+    const { data: created, error } = await supabase
+      .from('app_users')
+      .insert(insertPayload)
+      .select()
+      .single();
+
+    if (error || !created) {
+      throw new Error(error?.message || 'Failed to create Google user in Supabase');
+    }
+    return created as User;
+  }
+
+  // Local SQLite mode
+  const db = getDb();
+  const existingSqlite = db
+    .prepare(
+      `SELECT * FROM users WHERE google_id = ? OR LOWER(email) = ? OR session_token = ? LIMIT 1`
+    )
+    .get(params.googleId, normalizedEmail, googleToken) as User | undefined;
+
+  if (existingSqlite) {
+    const nextName =
+      !existingSqlite.name || existingSqlite.name === 'متعلم'
+        ? cleanName
+        : existingSqlite.name;
+    db.prepare(
+      `UPDATE users SET name = ?, session_token = ?, email = ?, google_id = ?, avatar_url = ?, auth_provider = 'google' WHERE id = ?`
+    ).run(
+      nextName,
+      googleToken,
+      normalizedEmail,
+      params.googleId,
+      params.avatarUrl || existingSqlite.avatar_url || null,
+      existingSqlite.id
+    );
+
+    if (
+      mode === 'link' &&
+      params.currentGuestUserId &&
+      params.currentGuestUserId !== existingSqlite.id
+    ) {
+      await mergeUserProgress(params.currentGuestUserId, existingSqlite.id);
+    }
+
+    return db.prepare('SELECT * FROM users WHERE id = ?').get(existingSqlite.id) as User;
+  }
+
+  if (params.currentGuestUserId && mode !== 'fresh') {
+    const guestUser = db
+      .prepare('SELECT * FROM users WHERE id = ?')
+      .get(params.currentGuestUserId) as User | undefined;
+    const isUnlinkedGuest =
+      guestUser &&
+      !guestUser.session_token?.startsWith('google:') &&
+      guestUser.auth_provider !== 'google';
+    const shouldUpgradeGuest =
+      isUnlinkedGuest &&
+      (mode === 'link' ||
+        (guestUser.xp === 0 && guestUser.placement_completed === 0));
+
+    if (shouldUpgradeGuest && guestUser) {
+      const nextName =
+        !guestUser.name || guestUser.name === 'متعلم' ? cleanName : guestUser.name;
+      db.prepare(
+        `UPDATE users SET name = ?, session_token = ?, email = ?, google_id = ?, avatar_url = ?, auth_provider = 'google' WHERE id = ?`
+      ).run(
+        nextName,
+        googleToken,
+        normalizedEmail,
+        params.googleId,
+        params.avatarUrl || null,
+        guestUser.id
+      );
+      return db.prepare('SELECT * FROM users WHERE id = ?').get(guestUser.id) as User;
+    }
+  }
+
+  const res = db
+    .prepare(
+      `INSERT INTO users (name, level, xp, streak, placement_completed, session_token, email, google_id, avatar_url, auth_provider)
+       VALUES (?, 'A1', 0, 0, 0, ?, ?, ?, ?, 'google')`
+    )
+    .run(
+      cleanName,
+      googleToken,
+      normalizedEmail,
+      params.googleId,
+      params.avatarUrl || null
+    );
+  return db
+    .prepare('SELECT * FROM users WHERE id = ?')
+    .get(Number(res.lastInsertRowid)) as User;
+}
+
+/** Collects complete user profile and learning history for account backup export. */
+export async function getAccountExportData(userId: number) {
+  const [user, stats, words, stories, roleplays] = await Promise.all([
+    getUser(userId),
+    getStats(userId),
+    getAllWordProgress(userId),
+    getAllCompletedStoryUnits(userId),
+    getCompletedRoleplayScenarios(userId),
+  ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    user,
+    stats,
+    wordProgressCount: words.length,
+    completedStories: stories,
+    completedRoleplays: roleplays,
+    words,
+  };
 }
 
 export interface WordProgress {

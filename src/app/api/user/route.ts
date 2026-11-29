@@ -1,12 +1,20 @@
 import { NextResponse } from 'next/server';
 import { addXP, updateUserLevel, resetPlacement } from '@/lib/db';
-import { getOrCreateGuestUser, getGuestUserId } from '@/lib/session';
+import { getCurrentSessionInfo, getGuestUserId } from '@/lib/session';
 
 export async function GET() {
   try {
-    const user = await getOrCreateGuestUser();
+    const { user, isAuthenticated, isGuest } = await getCurrentSessionInfo();
     return NextResponse.json(
-      { success: true, data: user },
+      {
+        success: true,
+        data: user,
+        auth: {
+          isAuthenticated,
+          isGuest,
+          provider: user.auth_provider || (isGuest ? 'guest' : 'google'),
+        },
+      },
       {
         headers: {
           'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
